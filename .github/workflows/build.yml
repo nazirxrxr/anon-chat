@@ -26,10 +26,14 @@ jobs:
         with:
           gradle-version: '8.7'
 
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
       - name: Install Android platform and build tools
         run: |
           yes | sdkmanager --licenses > /dev/null 2>&1 || true
           sdkmanager "platforms;android-34" "build-tools;34.0.0" > /dev/null
+          ls "$ANDROID_HOME/platforms"
 
       - name: Build debug APK
         run: gradle :app:assembleDebug --no-daemon --stacktrace
