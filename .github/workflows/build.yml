@@ -1,0 +1,53 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Install Android platform and build tools
+        run: |
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager "platforms;android-34" "build-tools;34.0.0" > /dev/null
+
+      - name: Build debug APK
+        run: gradle :app:assembleDebug --no-daemon --stacktrace
+
+      - name: Copy APK under a fixed name
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk AnonChat.apk
+          ls -l AnonChat.apk
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG=v1.0
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" AnonChat.apk --clobber
+          else
+            gh release create "$TAG" AnonChat.apk \
+              --title "Anon Chat 1.0" \
+              --notes "Android APK. Download AnonChat.apk and install it. Allow installing from unknown sources when the phone asks."
+          fi
