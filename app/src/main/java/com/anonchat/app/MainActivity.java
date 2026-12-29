@@ -6,6 +6,7 @@ import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.media.AudioDeviceCallback;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.net.Uri;
@@ -29,6 +30,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
+import java.util.List;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -37,7 +39,7 @@ import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
 
-    // The only address the native bridge will talk to.
+    // The only address the native bridge will talk to (fallback path only).
     private static final String RELAY_PREFIX = "https://ntfy.sh/";
     // signalling parts are about 2100 characters of JSON; the relay accepts up to 4096 bytes
     private static final int MAX_BODY_CHARS = 3500;
@@ -45,9 +47,15 @@ public class MainActivity extends Activity {
     private static final int MAX_PHOTO_BYTES = 600 * 1024;
     private static final int PERMISSION_REQUEST = 41;
     private static final int FILE_REQUEST = 42;
+    private static final int NOTIFY_REQUEST = 43;
+    private static final String PERM_BT_CONNECT = "android.permission.BLUETOOTH_CONNECT";
+    private static final String PERM_POST_NOTIFICATIONS = "android.permission.POST_NOTIFICATIONS";
     private static final int CONNECT_TIMEOUT_MS = 15000;
     private static final int READ_TIMEOUT_MS = 20000;
     private static final int MAX_REPLY_BYTES = 1024 * 1024;
+
+    // true while the chat screen is on the phone (the notification service stays quiet then)
+    public static volatile boolean visible = false;
 
     private WebView web;
     private ExecutorService net;
@@ -61,8 +69,12 @@ public class MainActivity extends Activity {
     // Photo picker: the callback the page is waiting on.
     private ValueCallback<Uri[]> fileCallback;
 
-    // Speaker choice for the current call (on by default).
-    private boolean speakerOn = true;
+    // Call audio. callMode: a call is running. speakerOn: loudspeaker (false = earbuds or earpiece).
+    // Read from the page's bridge thread too, so volatile.
+    private volatile boolean callMode = false;
+    private volatile boolean speakerOn = true;
+    private AudioDeviceCallback deviceCallback = null;
+    private boolean scoStarted = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -83,8 +95,10 @@ public class MainActivity extends Activity {
 
         // window.NativeRelay in the page: sends the chat requests from the app's own network code.
         web.addJavascriptInterface(new NativeRelay(), "NativeRelay");
-        // window.NativeAudio: speaker and audio mode for calls.
+        // window.NativeAudio: speaker, earbuds and audio mode for calls.
         web.addJavascriptInterface(new NativeAudio(), "NativeAudio");
+        // window.NativeNotify: the notification switch and the chat service settings.
+        web.addJavascriptInterface(new NativeNotify(), "NativeNotify");
 
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -130,10 +144,33 @@ public class MainActivity extends Activity {
         String html = readAsset("index.html");
         // Base URL is only the page origin; the chat calls go to the relay over https.
         web.loadDataWithBaseURL("https://appassets.androidplatform.net/", html, "text/html", "UTF-8", null);
+
+        // If the name was already entered before, the chat service keeps listening in the background.
+        startOrStopService();
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        visible = true;
+    }
+
+    @Override
+    protected void onStop() {
+        visible = false;
+        super.onStop();
     }
 
     private boolean hasPermission(String permission) {
         return checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private AudioManager audio() {
+        return (AudioManager) getSystemService(AUDIO_SERVICE);
+    }
+
+    private void startOrStopService() {
+        ChatService.apply(this);
     }
 
     // Runs on the UI thread. Asks the phone for any missing permission, then answers the page.
@@ -147,6 +184,10 @@ public class MainActivity extends Activity {
         ArrayList<String> missing = new ArrayList<>();
         if (wantVideo && !hasPermission(Manifest.permission.CAMERA)) missing.add(Manifest.permission.CAMERA);
         if (wantAudio && !hasPermission(Manifest.permission.RECORD_AUDIO)) missing.add(Manifest.permission.RECORD_AUDIO);
+        // Bluetooth earbuds need this on Android 12+. Optional: a denial only means the earbuds are not used.
+        if ((wantVideo || wantAudio) && Build.VERSION.SDK_INT >= 31 && !hasPermission(PERM_BT_CONNECT)) {
+            missing.add(PERM_BT_CONNECT);
+        }
         if (missing.isEmpty()) {
             grantCapture(request);
             return;
@@ -180,12 +221,24 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == NOTIFY_REQUEST) {
+            startOrStopService();
+            return;
+        }
         if (requestCode != PERMISSION_REQUEST) return;
         prompting = false;
         ArrayList<PermissionRequest> done = batch;
         batch = new ArrayList<>();
         for (PermissionRequest r : done) {
             grantCapture(r);
+        }
+        // earbuds may be usable now that the Bluetooth permission was answered
+        if (callMode) {
+            AudioManager am = audio();
+            if (am != null) {
+                routeAudio(am);
+                notifyRoute();
+            }
         }
         // requests that came in during the prompt now get their own check
         ArrayList<PermissionRequest> next = queued;
@@ -373,9 +426,71 @@ public class MainActivity extends Activity {
         });
     }
 
-    /** Speaker and audio mode for calls. The page degrades when this object is missing. */
+    /** Notification switch and chat service settings. The page degrades when this object is missing. */
+    public class NativeNotify {
+        // Saved at once; the service starts or stops right away.
+        @JavascriptInterface
+        public void setEnabled(final boolean on) {
+            getSharedPreferences(ChatService.PREFS, MODE_PRIVATE).edit().putBoolean("notify", on).apply();
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    startOrStopService();
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public boolean isEnabled() {
+            return getSharedPreferences(ChatService.PREFS, MODE_PRIVATE).getBoolean("notify", true);
+        }
+
+        // Client id, display name and topic prefix from the chat page. Checked before they are saved.
+        @JavascriptInterface
+        public void configure(String cid, String name, String prefix) {
+            String c = cid == null ? "" : cid.trim();
+            String p = prefix == null ? "" : prefix.trim();
+            if (!c.matches("[a-f0-9]{8,64}") || !p.matches("pnroom[a-z]*-[a-f0-9]{8,40}")) {
+                return;
+            }
+            String n = name == null ? "" : name.trim();
+            if (n.length() > 40) {
+                n = n.substring(0, 40);
+            }
+            getSharedPreferences(ChatService.PREFS, MODE_PRIVATE).edit()
+                    .putString("cid", c)
+                    .putString("prefix", p)
+                    .putString("name", n)
+                    .apply();
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    startOrStopService();
+                }
+            });
+        }
+
+        // Asks for the phone's notification permission (Android 13 and later).
+        @JavascriptInterface
+        public void askPermission() {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    askNotificationPermission();
+                }
+            });
+        }
+    }
+
+    private void askNotificationPermission() {
+        if (Build.VERSION.SDK_INT < 33) return;
+        if (hasPermission(PERM_POST_NOTIFICATIONS)) return;
+        requestPermissions(new String[]{PERM_POST_NOTIFICATIONS}, NOTIFY_REQUEST);
+    }
+
+    /** Speaker, earbuds and audio mode for calls. The page degrades when this object is missing. */
     public class NativeAudio {
-        // on: call audio mode on (speaker follows the last choice); off: back to normal audio
+        // on: call audio mode on (earbuds if connected, else loudspeaker); off: back to normal audio
         @JavascriptInterface
         public void setCallMode(final boolean on) {
             runOnUiThread(new Runnable() {
@@ -386,58 +501,138 @@ public class MainActivity extends Activity {
             });
         }
 
+        // on: loudspeaker; off: earbuds if connected, else earpiece
         @JavascriptInterface
         public void setSpeaker(final boolean on) {
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
                     speakerOn = on;
-                    AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
-                    if (am == null) return;
-                    routeAudio(am);
+                    AudioManager am = audio();
+                    if (am != null && callMode) {
+                        routeAudio(am);
+                    }
+                    notifyRoute();
                 }
             });
         }
-    }
 
-    private void applyCallMode(boolean on) {
-        AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
-        if (am == null) return;
-        if (on) {
-            am.setMode(AudioManager.MODE_IN_COMMUNICATION);
-            routeAudio(am);
-        } else {
-            clearCommunicationDevice(am);
-            am.setSpeakerphoneOn(false);
-            am.setMode(AudioManager.MODE_NORMAL);
-            speakerOn = true;
+        // "speaker", "earpiece" or "headset"; empty when no call is running
+        @JavascriptInterface
+        public String getRoute() {
+            return currentRoute();
+        }
+
+        @JavascriptInterface
+        public boolean headset() {
+            AudioManager am = audio();
+            return am != null && headsetConnected(am);
         }
     }
 
-    // Sends call sound to the speaker or the earpiece. A wired headset or Bluetooth device keeps the sound.
-    private void routeAudio(AudioManager am) {
-        boolean headset = headsetConnected(am);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            routeAudioS(am, headset);
+    private String currentRoute() {
+        if (!callMode) return "";
+        if (speakerOn) return "speaker";
+        AudioManager am = audio();
+        return (am != null && headsetConnected(am)) ? "headset" : "earpiece";
+    }
+
+    private void applyCallMode(boolean on) {
+        AudioManager am = audio();
+        if (am == null) return;
+        if (on) {
+            if (!callMode) {
+                callMode = true;
+                am.setMode(AudioManager.MODE_IN_COMMUNICATION);
+                // earbuds connected: the call starts on them; otherwise loudspeaker
+                speakerOn = !headsetConnected(am);
+                registerDeviceCallback(am);
+            }
+            routeAudio(am);
         } else {
-            am.setSpeakerphoneOn(speakerOn && !headset);
+            callMode = false;
+            speakerOn = true;
+            unregisterDeviceCallback(am);
+            stopSco(am);
+            clearCommunicationDevice(am);
+            am.setSpeakerphoneOn(false);
+            am.setMode(AudioManager.MODE_NORMAL);
+        }
+        notifyRoute();
+    }
+
+    // Sends call sound to the loudspeaker, or to earbuds / earpiece when the speaker is off.
+    private void routeAudio(AudioManager am) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            routeAudioS(am);
+        } else {
+            routeAudioOld(am);
         }
     }
 
     @TargetApi(Build.VERSION_CODES.S)
-    private void routeAudioS(AudioManager am, boolean headset) {
-        if (headset) {
-            am.clearCommunicationDevice();
-            return;
-        }
-        int want = speakerOn ? AudioDeviceInfo.TYPE_BUILTIN_SPEAKER : AudioDeviceInfo.TYPE_BUILTIN_EARPIECE;
-        for (AudioDeviceInfo d : am.getAvailableCommunicationDevices()) {
-            if (d.getType() == want) {
-                am.setCommunicationDevice(d);
-                return;
+    private void routeAudioS(AudioManager am) {
+        List<AudioDeviceInfo> list = am.getAvailableCommunicationDevices();
+        AudioDeviceInfo pick = null;
+        if (speakerOn) {
+            pick = findType(list, AudioDeviceInfo.TYPE_BUILTIN_SPEAKER);
+        } else {
+            int[] headsetTypes = {
+                    AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+                    AudioDeviceInfo.TYPE_BLE_HEADSET,
+                    AudioDeviceInfo.TYPE_WIRED_HEADSET,
+                    AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+                    AudioDeviceInfo.TYPE_USB_HEADSET
+            };
+            for (int t : headsetTypes) {
+                pick = findType(list, t);
+                if (pick != null) break;
+            }
+            if (pick == null) {
+                pick = findType(list, AudioDeviceInfo.TYPE_BUILTIN_EARPIECE);
             }
         }
-        am.clearCommunicationDevice();
+        if (pick != null) {
+            am.setCommunicationDevice(pick);
+        } else {
+            am.clearCommunicationDevice();
+        }
+    }
+
+    @TargetApi(Build.VERSION_CODES.S)
+    private static AudioDeviceInfo findType(List<AudioDeviceInfo> list, int type) {
+        for (AudioDeviceInfo d : list) {
+            if (d.getType() == type) return d;
+        }
+        return null;
+    }
+
+    // Android 8 to 11: speakerphone flag and Bluetooth SCO link.
+    @SuppressWarnings("deprecation")
+    private void routeAudioOld(AudioManager am) {
+        if (speakerOn) {
+            stopSco(am);
+            am.setSpeakerphoneOn(true);
+            return;
+        }
+        am.setSpeakerphoneOn(false);
+        if (hasBluetoothOutput(am)) {
+            if (!scoStarted) {
+                scoStarted = true;
+                am.setBluetoothScoOn(true);
+                am.startBluetoothSco();
+            }
+        } else {
+            stopSco(am);
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private void stopSco(AudioManager am) {
+        if (!scoStarted) return;
+        scoStarted = false;
+        am.setBluetoothScoOn(false);
+        am.stopBluetoothSco();
     }
 
     private void clearCommunicationDevice(AudioManager am) {
@@ -446,15 +641,88 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void registerDeviceCallback(AudioManager am) {
+        if (deviceCallback != null) return;
+        deviceCallback = new AudioDeviceCallback() {
+            @Override
+            public void onAudioDevicesAdded(AudioDeviceInfo[] addedDevices) {
+                deviceChanged(true, addedDevices);
+            }
+
+            @Override
+            public void onAudioDevicesRemoved(AudioDeviceInfo[] removedDevices) {
+                deviceChanged(false, removedDevices);
+            }
+        };
+        // no handler: the callbacks run on this (UI) thread
+        am.registerAudioDeviceCallback(deviceCallback, null);
+    }
+
+    private void unregisterDeviceCallback(AudioManager am) {
+        if (deviceCallback == null) return;
+        am.unregisterAudioDeviceCallback(deviceCallback);
+        deviceCallback = null;
+    }
+
+    // Earbuds plugged in during a call: the call moves to them. Unplugged: back to the loudspeaker.
+    private void deviceChanged(boolean added, AudioDeviceInfo[] devices) {
+        if (!callMode || devices == null) return;
+        boolean relevant = false;
+        for (AudioDeviceInfo d : devices) {
+            if (isHeadsetType(d.getType())) {
+                relevant = true;
+                break;
+            }
+        }
+        if (!relevant) return;
+        AudioManager am = audio();
+        if (am == null) return;
+        if (added) {
+            speakerOn = false;
+        } else if (!headsetConnected(am)) {
+            speakerOn = true;
+        }
+        routeAudio(am);
+        notifyRoute();
+    }
+
+    // Tells the page that the route changed so the Speaker button label is redrawn.
+    private void notifyRoute() {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                WebView w = web;
+                if (w != null && !isFinishing()) {
+                    w.evaluateJavascript("window.__pnRouteChanged && window.__pnRouteChanged();", null);
+                }
+            }
+        });
+    }
+
+    private static boolean isHeadsetType(int t) {
+        return t == AudioDeviceInfo.TYPE_WIRED_HEADSET
+                || t == AudioDeviceInfo.TYPE_WIRED_HEADPHONES
+                || t == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+                || t == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+                || t == AudioDeviceInfo.TYPE_BLE_HEADSET
+                || t == AudioDeviceInfo.TYPE_USB_HEADSET;
+    }
+
     private static boolean headsetConnected(AudioManager am) {
         AudioDeviceInfo[] devices = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS);
         for (AudioDeviceInfo d : devices) {
+            if (isHeadsetType(d.getType())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasBluetoothOutput(AudioManager am) {
+        AudioDeviceInfo[] devices = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS);
+        for (AudioDeviceInfo d : devices) {
             int t = d.getType();
-            if (t == AudioDeviceInfo.TYPE_WIRED_HEADSET
-                    || t == AudioDeviceInfo.TYPE_WIRED_HEADPHONES
-                    || t == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
-                    || t == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
-                    || t == AudioDeviceInfo.TYPE_USB_HEADSET) {
+            if (t == AudioDeviceInfo.TYPE_BLUETOOTH_SCO || t == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP) {
                 return true;
             }
         }
@@ -482,6 +750,10 @@ public class MainActivity extends Activity {
         if (fileCallback != null) {
             fileCallback.onReceiveValue(null);
             fileCallback = null;
+        }
+        AudioManager am = audio();
+        if (am != null) {
+            unregisterDeviceCallback(am);
         }
         if (net != null) {
             net.shutdownNow();

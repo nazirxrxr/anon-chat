@@ -10,8 +10,8 @@ android {
         applicationId 'com.anonchat.app'
         minSdk 26
         targetSdk 34
-        versionCode 5
-        versionName '5'
+        versionCode 6
+        versionName '6'
     }
 
     // Fixed debug key committed in the repo, so every build (v2 and later) is signed by the same key

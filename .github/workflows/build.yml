@@ -54,21 +54,21 @@ jobs:
           SHA=$(grep -i "certificate SHA-256 digest" /tmp/certs.txt | head -1 | sed 's/.*digest: *//' | tr -d ' ' | tr 'A-F' 'a-f')
           if [ "$SHA" != "fed732e9647eaa6446bc0eb406ecd5b5384d796171c4b7897fe558cf472c3a61" ]; then echo "Signing key does not match the committed key"; exit 1; fi
           "$BT/aapt" dump badging AnonChat.apk > /tmp/badging.txt
-          grep -q "versionCode='5'" /tmp/badging.txt || { echo "versionCode is not 5"; exit 1; }
-          grep -q "versionName='5'" /tmp/badging.txt || { echo "versionName is not 5"; exit 1; }
+          grep -q "versionCode='6'" /tmp/badging.txt || { echo "versionCode is not 6"; exit 1; }
+          grep -q "versionName='6'" /tmp/badging.txt || { echo "versionName is not 6"; exit 1; }
           grep -q "application-label:'PN ROOM'" /tmp/badging.txt || { echo "App name is not PN ROOM"; exit 1; }
 
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG=v5
+          TAG=v6
           if gh release view "$TAG" > /dev/null 2>&1; then
             gh release upload "$TAG" AnonChat.apk --clobber
             gh release edit "$TAG" --latest
           else
             gh release create "$TAG" AnonChat.apk \
               --latest \
-              --title "PN ROOM 5" \
-              --notes "PN ROOM version 5: calls are fixed (video of the other person and call audio now work, with a status line on the call screen). New: Speaker button on calls (on by default). New: Photo button in chat to send a picture from the gallery. New: Call button in chat with Video Call and Voice Call; the call floats over the chat and can be enlarged or made small again. Calls keep going while you chat. Download AnonChat.apk and install it over the old app, no uninstall needed. Allow Camera and Microphone when the app asks."
+              --title "PN ROOM 6" \
+              --notes "PN ROOM version 6: chat works again after the free relay's daily limit ran out. Chat now uses a free public MQTT server over secure WebSockets (old relay kept only as backup). No 2-second wait between messages, no message length limit (long texts are split automatically), no limit on people in a call. New chat wallpaper. Chat history of the last hour loads when you open the chat (best effort on free servers). Notifications for new chat messages are ON by default: a PN ROOM running notification stays, Home has a Notifications ON/OFF switch. Bluetooth earbuds: call audio goes to the earbuds when connected; the Speaker button switches to the loudspeaker. Install AnonChat.apk over the old app, no uninstall needed. Allow Camera, Microphone, Notifications and Nearby devices (Bluetooth) when the app asks. Anyone with the app can read the chat; free public servers give no guarantee."
           fi
