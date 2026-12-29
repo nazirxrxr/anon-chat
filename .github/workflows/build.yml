@@ -53,20 +53,22 @@ jobs:
           "$BT/apksigner" verify --print-certs AnonChat.apk | tee /tmp/certs.txt
           SHA=$(grep -i "certificate SHA-256 digest" /tmp/certs.txt | head -1 | sed 's/.*digest: *//' | tr -d ' ' | tr 'A-F' 'a-f')
           if [ "$SHA" != "fed732e9647eaa6446bc0eb406ecd5b5384d796171c4b7897fe558cf472c3a61" ]; then echo "Signing key does not match the committed key"; exit 1; fi
-          "$BT/aapt" dump badging AnonChat.apk | grep -E "versionCode='2'|versionName='2'" || { echo "Version is not 2"; exit 1; }
-          "$BT/aapt" dump badging AnonChat.apk | grep -E "application-label:'Anon Chat'" || { echo "App name is not Anon Chat"; exit 1; }
+          "$BT/aapt" dump badging AnonChat.apk > /tmp/badging.txt
+          grep -q "versionCode='3'" /tmp/badging.txt || { echo "versionCode is not 3"; exit 1; }
+          grep -q "versionName='3'" /tmp/badging.txt || { echo "versionName is not 3"; exit 1; }
+          grep -q "application-label:'PN ROOM'" /tmp/badging.txt || { echo "App name is not PN ROOM"; exit 1; }
 
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG=v2
+          TAG=v3
           if gh release view "$TAG" > /dev/null 2>&1; then
             gh release upload "$TAG" AnonChat.apk --clobber
             gh release edit "$TAG" --latest
           else
             gh release create "$TAG" AnonChat.apk \
               --latest \
-              --title "Anon Chat 2" \
-              --notes "Anon Chat version 2. Download AnonChat.apk and install it over the old app. If the phone refuses, uninstall the old Anon Chat once and install this one. Allow installing from unknown sources when the phone asks."
+              --title "PN ROOM 3" \
+              --notes "PN ROOM version 3. Download AnonChat.apk and install it over the old app. If the phone refuses, uninstall the old app once and install this one. Allow installing from unknown sources when the phone asks."
           fi
