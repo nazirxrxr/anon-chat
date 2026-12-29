@@ -8,9 +8,10 @@
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
 html,body{height:100%;overflow:hidden;background:#000;color:#fff;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",sans-serif}
-body{height:100vh;height:100dvh;display:flex;flex-direction:column}
+body{height:100vh;height:100dvh;position:relative}
 .hidden{display:none !important}
-#name-screen{position:fixed;inset:0;z-index:10;background:#000;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px}
+.screen{position:fixed;inset:0;z-index:5;background:#000;display:flex;flex-direction:column}
+#name-screen{z-index:10;align-items:center;justify-content:center;padding:24px}
 #name-screen h1{font-size:26px;margin-bottom:8px}
 #name-screen p{font-size:15px;color:#aaa;text-align:center;margin-bottom:24px;line-height:1.4}
 #name-input{width:100%;max-width:320px;padding:14px 16px;font-size:17px;border:1px solid #333;border-radius:10px;background:#111;color:#fff;outline:none}
@@ -19,10 +20,19 @@ body{height:100vh;height:100dvh;display:flex;flex-direction:column}
 #name-go:disabled{opacity:.4}
 .note{margin-top:20px;font-size:13px;color:#888;text-align:center;max-width:320px;line-height:1.4}
 header{flex:0 0 auto;padding:10px 14px;padding-top:max(10px, env(safe-area-inset-top));background:#000;border-bottom:1px solid #222;display:flex;align-items:center;justify-content:space-between;gap:10px}
-header .hd{min-width:0}
-header .title{font-size:18px;font-weight:700}
+header .hd{min-width:0;flex:1 1 auto}
+header .title{font-size:18px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 header .sub{font-size:12px;color:#888;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hbtn{flex:0 0 auto;padding:8px 14px;font-size:14px;font-weight:700;border:1px solid #444;border-radius:16px;background:#000;color:#fff}
 #name-change{flex:0 0 auto;padding:8px 12px;font-size:13px;border:1px solid #444;border-radius:16px;background:#000;color:#fff}
+.boxes{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:14px;padding:16px;padding-bottom:max(16px, env(safe-area-inset-bottom));overflow-y:auto}
+.bigbox{flex:1 1 0;min-height:110px;border:0;border-radius:18px;background:#fff;color:#000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;font-size:32px;font-weight:800;text-align:center;padding:12px}
+.bigbox .bs{font-size:15px;font-weight:500}
+.gbox{flex:1 1 0;min-height:64px;border:0;border-radius:16px;background:#fff;color:#000;display:flex;align-items:center;justify-content:space-between;padding:0 22px;font-size:24px;font-weight:800}
+.gbox .gc{font-size:18px;font-weight:700}
+.gbox:disabled{background:#333;color:#bbb}
+.gbox:disabled .gc{color:#bbb}
+#home-name{font-size:13px;color:#aaa;margin-top:2px}
 #list{flex:1 1 auto;overflow-y:auto;padding:12px 12px;display:flex;flex-direction:column;gap:8px;background:#000;-webkit-overflow-scrolling:touch}
 .msg{max-width:80%;padding:6px 10px 7px;border-radius:12px;background:#fff;color:#000;word-wrap:break-word;overflow-wrap:anywhere;align-self:flex-start}
 .msg.mine{align-self:flex-end}
@@ -32,48 +42,117 @@ header .sub{font-size:12px;color:#888;margin-top:2px;white-space:nowrap;overflow
 .nm{font-weight:700;max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .txt{font-size:16px;line-height:1.35;white-space:pre-wrap;color:#000}
 #empty{margin:auto;color:#888;font-size:14px;text-align:center;padding:20px}
-#log{flex:0 0 auto;max-height:54px;overflow:hidden;font-size:12px;line-height:1.3;color:#ff8a8a;padding:4px 14px;white-space:pre-line;background:#000}
+#log{flex:0 0 auto;max-height:54px;overflow:hidden;font-size:12px;line-height:1.3;color:#fff;padding:4px 14px;white-space:pre-line;background:#000}
 form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;padding-bottom:max(8px, env(safe-area-inset-bottom));background:#000;border-top:1px solid #222}
 #counter{align-self:flex-end;font-size:11px;color:#888;padding-right:4px}
 .row{display:flex;gap:8px;align-items:center}
 #inp{flex:1 1 auto;min-width:0;height:44px;padding:0 14px;font-size:16px;border:1px solid #333;border-radius:22px;background:#111;color:#fff;outline:none}
 #inp:focus{border-color:#fff}
 #send{flex:0 0 auto;height:44px;min-width:92px;padding:0 16px;border:0;border-radius:22px;background:#fff;color:#000;font-size:15px;font-weight:700}
-#send:disabled{background:#333;color:#aaa}
+#send.cool{background:#333;color:#aaa}
+#room-status-line{font-size:13px;color:#aaa;padding:0 14px 6px;background:#000}
+#room-error{flex:0 0 auto;font-size:13px;line-height:1.3;color:#000;background:#fff;margin:0 12px 8px;padding:8px 12px;border-radius:10px;white-space:pre-line}
+#room-list{flex:1 1 auto;min-height:0;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:10px;background:#000;align-content:start}
+.prow{flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:12px;background:#fff;color:#000;border-radius:12px;padding:14px 16px;font-size:18px;font-weight:700}
+.pname{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dot{flex:0 0 auto;width:16px;height:16px;border-radius:50%;border:2px solid #000;background:#fff}
+.prow.speak .dot{background:#000}
+#room.mode-video #room-list{display:grid;grid-template-columns:1fr 1fr;gap:8px;align-content:start}
+.tile{position:relative;background:#111;border-radius:12px;overflow:hidden;aspect-ratio:3/4;border:3px solid #111}
+.tile video{width:100%;height:100%;object-fit:cover;display:block}
+.tile.speak{border-color:#fff}
+.tlabel{position:absolute;left:6px;bottom:6px;max-width:calc(100% - 12px);background:#fff;color:#000;padding:3px 8px;border-radius:8px;font-size:13px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.off{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#ccc;font-size:15px;background:#111}
+.bar{flex:0 0 auto;display:flex;flex-wrap:wrap;gap:8px;padding:8px 10px;padding-bottom:max(10px, env(safe-area-inset-bottom));background:#000;border-top:1px solid #222}
+.ctl{flex:1 1 0;min-width:0;height:52px;border:0;border-radius:12px;background:#fff;color:#000;font-size:15px;font-weight:700;padding:0 6px}
+.ctl.leave{background:#000;color:#fff;border:2px solid #fff}
+.ctl.vidonly{display:none}
+#room.mode-video .ctl.vidonly{display:block}
 #toast{position:fixed;left:50%;bottom:110px;transform:translateX(-50%);background:#fff;color:#000;padding:10px 14px;border-radius:8px;font-size:14px;max-width:90%;z-index:20;opacity:0;transition:opacity .2s;pointer-events:none}
 #toast.show{opacity:1}
 </style>
 </head>
 <body>
-<div id="name-screen">
+<div id="name-screen" class="screen">
   <h1>PN ROOM</h1>
-  <p>Type your name to join the chat.<br>No login or password.</p>
+  <p>Type your name. Others see it in chat and calls.<br>No login or password.</p>
   <input id="name-input" maxlength="20" placeholder="Your name" autocomplete="off" autocapitalize="words">
-  <button id="name-go" disabled>Join chat</button>
-  <div class="note">Messages stay visible for 1 hour. Everyone with this app chats in this one room.</div>
+  <button id="name-go" disabled>Continue</button>
+  <div class="note">Chat messages stay visible for 1 hour.</div>
 </div>
-<header>
-  <div class="hd">
-    <div class="title">PN ROOM</div>
-    <div class="sub" id="status">Connecting...</div>
+
+<section id="home" class="screen hidden">
+  <header>
+    <div class="hd">
+      <div class="title">PN ROOM</div>
+      <div id="home-name"></div>
+    </div>
+    <button class="hbtn" id="home-name-change" type="button">Change name</button>
+  </header>
+  <div class="boxes">
+    <button class="bigbox" type="button" data-go="call">Call<span class="bs">Voice call. 5 groups of 6 people</span></button>
+    <button class="bigbox" type="button" data-go="video">Video Call<span class="bs">Video call. 5 groups of 6 people</span></button>
+    <button class="bigbox" type="button" data-go="chat">Chat<span class="bs">Text chat room</span></button>
   </div>
-  <button id="name-change" type="button">Change name</button>
-</header>
-<div id="list">
-  <div id="empty">No messages yet. Write the first one!</div>
-</div>
-<div id="log" class="hidden"></div>
-<form id="composer" autocomplete="off">
-  <div id="counter">0/50</div>
-  <div class="row">
-    <input id="inp" type="text" maxlength="50" placeholder="Type a message" autocomplete="off">
-    <button id="send" type="submit">Send</button>
+</section>
+
+<section id="groups" class="screen hidden">
+  <header>
+    <button class="hbtn" type="button" data-home>Home</button>
+    <div class="hd">
+      <div class="title" id="groups-title">Call</div>
+      <div class="sub" id="groups-status">Checking...</div>
+    </div>
+  </header>
+  <div class="boxes" id="group-list"></div>
+</section>
+
+<section id="room" class="screen hidden">
+  <header>
+    <button class="hbtn" id="room-home" type="button">Home</button>
+    <div class="hd">
+      <div class="title" id="room-title">Call</div>
+      <div class="sub" id="room-sub"></div>
+    </div>
+  </header>
+  <div id="room-status-line"></div>
+  <div id="room-error" class="hidden"></div>
+  <div id="room-list"></div>
+  <div class="bar">
+    <button class="ctl" id="btn-mute" type="button">Mute</button>
+    <button class="ctl vidonly" id="btn-cam" type="button">Camera off</button>
+    <button class="ctl vidonly" id="btn-flip" type="button">Flip camera</button>
+    <button class="ctl leave" id="btn-leave" type="button">Leave</button>
   </div>
-</form>
+</section>
+<div id="audio-box" class="hidden"></div>
+
+<section id="chat" class="screen hidden">
+  <header>
+    <button class="hbtn" id="chat-home" type="button">Home</button>
+    <div class="hd">
+      <div class="title">Chat</div>
+      <div class="sub" id="status">Connecting...</div>
+    </div>
+    <button id="name-change" type="button">Change name</button>
+  </header>
+  <div id="list">
+    <div id="empty">No messages yet. Write the first one!</div>
+  </div>
+  <div id="log" class="hidden"></div>
+  <form id="composer" autocomplete="off">
+    <div id="counter">0/50</div>
+    <div class="row">
+      <input id="inp" type="text" maxlength="50" placeholder="Type a message" autocomplete="off" enterkeyhint="send">
+      <button id="send" type="button" tabindex="-1">Send</button>
+    </div>
+  </form>
+</section>
 <div id="toast"></div>
 <script>
 (function () {
   "use strict";
+  // ---------- constants ----------
   var TOPIC = "anonchat-d999cd255d9a57c6148a552ecb10517c";
   var RELAY = "https://ntfy.sh/" + TOPIC;
   var HISTORY_URL = RELAY + "/json?poll=1&since=1h";
@@ -89,12 +168,54 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
   var IDS_KEY = "anonchat_my_ids";
   var OLD_CID_KEY = "anonchat_client_id"; // from the first version, used to recognise old own messages
 
+  // call groups: 5 voice groups and 5 video groups, each a separate relay topic
+  var GROUP_MAX = 6;
+  var GROUPS = {
+    call: [
+      { title: "Call 1", topic: "anonchat-call-1-d9d88df524bb72afa39c1b038ec477f0" },
+      { title: "Call 2", topic: "anonchat-call-2-adb1a6a0efa3e276da8fabb0245a94d6" },
+      { title: "Call 3", topic: "anonchat-call-3-0658dba37c9ec983ea094dad99a4a103" },
+      { title: "Call 4", topic: "anonchat-call-4-52b74c139f40dfc91cdf0192c2da0b45" },
+      { title: "Call 5", topic: "anonchat-call-5-903e70f9a90ab64821eb578b694ba514" }
+    ],
+    video: [
+      { title: "Video 1", topic: "anonchat-video-1-c26cb9b16738afac908e02a310606c5e" },
+      { title: "Video 2", topic: "anonchat-video-2-75ee628ffbb6319e198075d8c99ba15c" },
+      { title: "Video 3", topic: "anonchat-video-3-be2dfd35dc17705f0803e60726a15292" },
+      { title: "Video 4", topic: "anonchat-video-4-a53c099451826738c877bcceab1f1a46" },
+      { title: "Video 5", topic: "anonchat-video-5-5ee45fe4eb8a9b56186c738353d2d0d8" }
+    ]
+  };
+  // The public relay allows about 250 published messages per day per phone (chat included),
+  // so presence is a 30 s heartbeat, not 5 s. A member is dropped after 90 s without one.
+  var HELLO_MS = 30000;      // presence heartbeat while in a group
+  var STALE_MS = 90000;      // a member with no heartbeat for this long is treated as gone
+  var TICK_MS = 5000;        // membership check and offer retries
+  var OFFER_RETRY_MS = 60000;
+  var LIST_MS = 8000;        // occupancy refresh on the group list (one request covers all 10 groups)
+  var LIST_SINCE = "90s";
+  var ROOM_SINCE = "90s";
+  var ROOM_POLL_MS = 10000;  // fallback when the live link to a group is down
+  var ROOM_RETRY_MS = 20000;
+  var GATHER_MS = 4000;
+  var SIG_CHUNK = 2000;      // characters of SDP per relay message (relay messages must stay under 4 KB)
+  var SPEAK_LEVEL = 0.02;
+  var STUN = ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"]; // no TURN: none verified working
+
   function $(id) { return document.getElementById(id); }
   var nameScreen = $("name-screen"), nameInput = $("name-input"), nameGo = $("name-go"), nameChange = $("name-change");
   var statusEl = $("status"), list = $("list"), emptyEl = $("empty"), logEl = $("log");
   var form = $("composer"), inp = $("inp"), counter = $("counter"), sendBtn = $("send"), toast = $("toast");
+  var homeName = $("home-name"), groupList = $("group-list"), groupsTitle = $("groups-title"), groupsStatus = $("groups-status");
+  var roomTitle = $("room-title"), roomSub = $("room-sub"), roomStatus = $("room-status-line"), roomErr = $("room-error");
+  var roomList = $("room-list"), audioBox = $("audio-box"), muteBtn = $("btn-mute"), camBtn = $("btn-cam"), flipBtn = $("btn-flip");
+  var roomEl = $("room");
+  var screens = { name: nameScreen, home: $("home"), groups: $("groups"), room: roomEl, chat: $("chat") };
+  var cur = "name";
+  var nameReturn = "home";
 
   var myName = "";
+  var myNameSaved = localStorage.getItem(NAME_KEY) || "";
   var legacyCid = localStorage.getItem(OLD_CID_KEY) || "";
   var mineIds = [];
   try { mineIds = JSON.parse(localStorage.getItem(IDS_KEY) || "[]"); } catch (x) { mineIds = []; }
@@ -118,6 +239,12 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
   function updateEmpty() { emptyEl.classList.toggle("hidden", items.length > 0); }
   function setStatus(t) { statusEl.textContent = t; }
   function describe(e) { return (e && e.message) ? e.message : String(e); }
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined) n.textContent = text;
+    return n;
+  }
 
   var toastTimer = null;
   function showToast(t) {
@@ -135,6 +262,16 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
     logEl.textContent = logLines.join("\n");
     logEl.classList.remove("hidden");
   }
+
+  // ---------- screens ----------
+  function show(name) {
+    cur = name;
+    Object.keys(screens).forEach(function (k) { screens[k].classList.toggle("hidden", k !== name); });
+    if (name !== "groups") stopListPolling();
+    if (name === "groups") startListPolling();
+    if (name === "chat") scrollEnd();
+  }
+  function updateHomeName() { homeName.textContent = myName ? "Your name: " + myName : ""; }
 
   // ---- network: native Android bridge when present, page requests otherwise ----
   var native = (window.NativeRelay && typeof window.NativeRelay.publish === "function" &&
@@ -207,14 +344,14 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
     return fetchText(url, method === "POST" ? { method: "POST", body: body } : { method: "GET", cache: "no-store" });
   }
 
-  // ---- name screen ----
-  var myNameSaved = localStorage.getItem(NAME_KEY) || "";
+  // ---------- name screen ----------
   function syncName() { nameGo.disabled = cleanName(nameInput.value) === ""; }
   function openNameScreen() {
+    if (cur !== "name") nameReturn = cur;
     nameInput.value = myName || myNameSaved;
-    nameGo.textContent = myName ? "Save name" : "Join chat";
+    nameGo.textContent = myName ? "Save name" : "Continue";
     syncName();
-    nameScreen.classList.remove("hidden");
+    show("name");
     nameInput.focus();
   }
   function joinChat() {
@@ -223,16 +360,43 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
     myName = n;
     myNameSaved = n;
     localStorage.setItem(NAME_KEY, n);
-    nameScreen.classList.add("hidden");
-    scrollEnd();
-    inp.focus();
+    updateHomeName();
+    show(nameReturn === "name" || !nameReturn ? "home" : nameReturn);
   }
   nameInput.addEventListener("input", syncName);
   nameInput.addEventListener("keydown", function (e) { if (e.key === "Enter") joinChat(); });
   nameGo.addEventListener("click", joinChat);
   nameChange.addEventListener("click", openNameScreen);
+  $("home-name-change").addEventListener("click", openNameScreen);
 
-  // ---- messages ----
+  // ---------- home and buttons ----------
+  document.querySelectorAll(".bigbox").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var go = b.getAttribute("data-go");
+      if (go === "chat") show("chat");
+      else openGroups(go);
+    });
+  });
+  document.querySelectorAll("[data-home]").forEach(function (b) {
+    b.addEventListener("click", function () { show("home"); });
+  });
+  $("chat-home").addEventListener("click", function () { show("home"); });
+
+  // system Back: one screen back inside the page; on Home it lets the app close
+  window.__pnBack = function () {
+    if (cur === "room") {
+      if (callState) leaveRoom(callState, "");
+      return true;
+    }
+    if (cur === "groups" || cur === "chat") { show("home"); return true; }
+    if (cur === "name") {
+      if (myName) { show(nameReturn === "name" ? "home" : nameReturn); return true; }
+      return false;
+    }
+    return false;
+  };
+
+  // ---------- chat: messages ----------
   function rememberMine(bid) {
     mineIds.push(bid);
     if (mineIds.length > 300) mineIds = mineIds.slice(-300);
@@ -385,12 +549,15 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
     updCounter();
   });
 
+  // The cooldown only blocks sending and greys the Send label. The text box is never
+  // disabled or blurred, so the keyboard stays open between messages.
   var cooling = false;
   var cdTick = null;
   function startCooldown() {
     cooling = true;
     var until = Date.now() + COOLDOWN_MS;
-    sendBtn.disabled = true;
+    sendBtn.classList.add("cool");
+    sendBtn.setAttribute("aria-disabled", "true");
     sendBtn.textContent = "Wait 2s";
     clearInterval(cdTick);
     cdTick = setInterval(function () {
@@ -398,13 +565,23 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
       if (left <= 0) {
         clearInterval(cdTick);
         cooling = false;
-        sendBtn.disabled = false;
+        sendBtn.classList.remove("cool");
+        sendBtn.removeAttribute("aria-disabled");
         sendBtn.textContent = "Send";
       } else {
         sendBtn.textContent = "Wait " + Math.ceil(left / 1000) + "s";
       }
     }, 200);
   }
+  // Pressing Send must not move focus away from the text box (that is what closed the keyboard).
+  function keepFocus(e) { e.preventDefault(); }
+  sendBtn.addEventListener("pointerdown", keepFocus);
+  sendBtn.addEventListener("mousedown", keepFocus);
+  sendBtn.addEventListener("click", function () {
+    send();
+    inp.focus();
+  });
+  inp.addEventListener("focus", function () { setTimeout(scrollEnd, 300); });
 
   function postMessage(payload) {
     return relayText("POST", RELAY, payload).then(function (t) {
@@ -439,6 +616,8 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
     var rec = ingest("", Date.now(), body, true);
     inp.value = "";
     updCounter();
+    inp.focus();
+    scrollEnd();
     startCooldown();
     if (!rec) return;
 
@@ -449,12 +628,600 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
     });
   }
 
+  // Enter / Go on the keyboard submits the form (one text box, so no submit button is needed)
   form.addEventListener("submit", function (e) {
     e.preventDefault();
-    if (cooling) return;
+    if (cooling) { inp.focus(); return; }
     send();
   });
 
+  // keep the newest message and the message box above the on-screen keyboard
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("resize", function () {
+      document.body.style.height = Math.round(window.visualViewport.height) + "px";
+      window.scrollTo(0, 0);
+      if (cur === "chat") scrollEnd();
+    });
+  }
+
+  // ================= CALL GROUPS =================
+  var occ = {};            // group topic -> number of people present (from the last occupancy check)
+  var listTimer = null;
+  var listBusy = false;
+  var callState = null;    // the group being joined or joined now
+  var audioCtx = null;
+  var meterTimer = null;
+  var ALL_TOPICS = [];
+  var groupKind = "call";
+  GROUPS.call.concat(GROUPS.video).forEach(function (g) { ALL_TOPICS.push(g.topic); });
+
+  function roomUrl(topic) { return "https://ntfy.sh/" + topic; }
+  function roomError(t) {
+    roomErr.textContent = t;
+    roomErr.classList.toggle("hidden", !t);
+  }
+  function friendly(err) {
+    var m = describe(err);
+    if (/429/.test(m)) return "The relay is busy or the daily limit is reached. Try again later.";
+    return "Connection problem. Check the internet and try again.";
+  }
+  function setGroupsStatus(t) { groupsStatus.textContent = t; }
+
+  function openGroups(kind) {
+    groupKind = kind;
+    groupsTitle.textContent = kind === "call" ? "Call" : "Video Call";
+    groupList.textContent = "";
+    GROUPS[kind].forEach(function (g, i) {
+      var b = el("button", "gbox");
+      b.type = "button";
+      b.setAttribute("data-topic", g.topic);
+      b.appendChild(el("span", "gt", g.title));
+      b.appendChild(el("span", "gc", "..."));
+      b.addEventListener("click", function () { joinRoom(kind, i); });
+      groupList.appendChild(b);
+    });
+    renderOcc();
+    show("groups");
+  }
+  function renderOcc() {
+    var btns = groupList.children;
+    for (var i = 0; i < btns.length; i++) {
+      var n = occ[btns[i].getAttribute("data-topic")];
+      var c = btns[i].querySelector(".gc");
+      var full = n !== undefined && n >= GROUP_MAX;
+      c.textContent = n === undefined ? "..." : (full ? "Full" : n + "/" + GROUP_MAX);
+      btns[i].disabled = full;
+    }
+  }
+
+  // one request for all 10 groups: presence heartbeats from the last 90 s
+  function pollLists() {
+    if (listBusy || cur !== "groups") return;
+    listBusy = true;
+    relayText("GET", "https://ntfy.sh/" + ALL_TOPICS.join(",") + "/json?poll=1&since=" + LIST_SINCE).then(function (text) {
+      var evs = [];
+      String(text).split("\n").forEach(function (line) {
+        if (!line.trim()) return;
+        var ev;
+        try { ev = JSON.parse(line); } catch (x) { return; }
+        if (!ev || ev.event !== "message" || ALL_TOPICS.indexOf(ev.topic) < 0) return;
+        evs.push(ev);
+      });
+      evs.sort(function (a, b) { return (Number(a.time) || 0) - (Number(b.time) || 0); });
+      var present = {};
+      ALL_TOPICS.forEach(function (t) { present[t] = new Map(); });
+      evs.forEach(function (ev) {
+        var msg;
+        try { msg = JSON.parse(ev.message); } catch (x) { return; }
+        if (!msg || typeof msg.f !== "string") return;
+        if (msg.t === "hello") present[ev.topic].set(msg.f, Number(ev.time) * 1000);
+        else if (msg.t === "bye") present[ev.topic].delete(msg.f);
+      });
+      var now = Date.now();
+      occ = {};
+      ALL_TOPICS.forEach(function (t) {
+        var n = 0;
+        present[t].forEach(function (when) { if (now - when < STALE_MS) n += 1; });
+        occ[t] = n;
+      });
+      setGroupsStatus("Updated " + hhmm(now) + " | refreshes every 10 s");
+      if (cur === "groups") renderOcc();
+    }).catch(function (err) {
+      setGroupsStatus("Could not check: " + friendly(err));
+    }).then(function () { listBusy = false; });
+  }
+  function startListPolling() {
+    if (!listTimer) listTimer = setInterval(pollLists, LIST_MS);
+    pollLists();
+  }
+  function stopListPolling() {
+    if (listTimer) { clearInterval(listTimer); listTimer = null; }
+  }
+
+  // ---- publish to a group topic ----
+  function publishTo(topic, obj) {
+    return relayText("POST", roomUrl(topic), JSON.stringify(obj));
+  }
+  function sendHello(r) {
+    publishTo(r.topic, { t: "hello", f: r.myId, n: r.myName, j: r.joinedAt }).catch(function (e) {
+      roomError(friendly(e));
+    });
+  }
+  // SDP is split into chunks so each relay message stays under the size limit
+  function sendSdp(r, to, kind, nonce, sdp) {
+    var parts = [];
+    for (var p = 0; p < sdp.length; p += SIG_CHUNK) parts.push(sdp.slice(p, p + SIG_CHUNK));
+    if (!parts.length) parts.push("");
+    var chain = Promise.resolve();
+    parts.forEach(function (d, i) {
+      chain = chain.then(function () {
+        return publishTo(r.topic, { t: "sig", f: r.myId, to: to, k: kind, x: nonce, i: i, c: parts.length, d: d });
+      });
+    });
+    return chain;
+  }
+
+  // ---- members ----
+  function newMember(id, name, joinedAt, isMe) {
+    return { id: id, name: name, joinedAt: joinedAt, lastSeen: Date.now(), isMe: !!isMe,
+             pc: null, stream: null, nonce: "", lastOffer: 0, parts: {},
+             el: null, labelEl: null, videoEl: null, offEl: null, audioEl: null,
+             analyser: null, src: null, srcTrack: null, buf: null, speakUntil: 0 };
+  }
+  function allMembers(r) {
+    return [r.me].concat(Array.from(r.members.values()));
+  }
+  function byJoin(a, b) {
+    if (a.joinedAt !== b.joinedAt) return a.joinedAt - b.joinedAt;
+    return a.id < b.id ? -1 : (a.id > b.id ? 1 : 0);
+  }
+  function buildMemberEl(r, m) {
+    if (r.kind === "video") {
+      var tile = el("div", "tile");
+      var v = document.createElement("video");
+      v.autoplay = true;
+      v.playsInline = true;
+      v.muted = true;
+      var off = el("div", "off hidden", "Camera off");
+      var lab = el("div", "tlabel", "");
+      tile.appendChild(v);
+      tile.appendChild(off);
+      tile.appendChild(lab);
+      m.el = tile; m.videoEl = v; m.offEl = off; m.labelEl = lab;
+    } else {
+      var row = el("div", "prow");
+      var nm = el("span", "pname", "");
+      row.appendChild(nm);
+      row.appendChild(el("span", "dot"));
+      m.el = row; m.labelEl = nm;
+    }
+    if (!m.isMe) {
+      var a = document.createElement("audio");
+      a.autoplay = true;
+      audioBox.appendChild(a);
+      m.audioEl = a;
+    }
+  }
+  function renderRoom(r) {
+    var all = allMembers(r).sort(function (a, b) {
+      if (a.isMe !== b.isMe) return a.isMe ? -1 : 1;
+      return byJoin(a, b);
+    });
+    all.forEach(function (m) {
+      m.labelEl.textContent = m.name + (m.isMe ? " (You)" : "");
+      roomList.appendChild(m.el);
+    });
+    roomSub.textContent = all.length + "/" + GROUP_MAX + " in this group";
+  }
+  function closePc(m) {
+    if (m.pc) { try { m.pc.close(); } catch (x) { /* already closed */ } m.pc = null; }
+    if (m.src) { try { m.src.disconnect(); } catch (x) { /* ignore */ } }
+    m.src = null; m.analyser = null; m.srcTrack = null;
+  }
+  function removeMember(r, id) {
+    var m = r.members.get(id);
+    if (!m) return;
+    closePc(m);
+    if (m.el) m.el.remove();
+    if (m.audioEl) { m.audioEl.srcObject = null; m.audioEl.remove(); }
+    r.members.delete(id);
+    renderRoom(r);
+  }
+  function ensureMember(r, id, name, joinedAt) {
+    var m = r.members.get(id);
+    if (m) return m;
+    m = newMember(id, name, joinedAt, false);
+    buildMemberEl(r, m);
+    r.members.set(id, m);
+    renderRoom(r);
+    return m;
+  }
+
+  // ---- WebRTC: one connection per pair, the lower id always offers ----
+  function makePc(r, m) {
+    closePc(m);
+    var pc = new RTCPeerConnection({ iceServers: [{ urls: STUN }] });
+    m.pc = pc;
+    m.stream = new MediaStream();
+    m.srcTrack = null;
+    var kinds = r.kind === "video" ? ["audio", "video"] : ["audio"];
+    kinds.forEach(function (k) {
+      var tr = pc.addTransceiver(k, { direction: "sendrecv" });
+      var t = k === "audio" ? r.localStream.getAudioTracks()[0] : r.localStream.getVideoTracks()[0];
+      if (t) tr.sender.replaceTrack(t).catch(function () { /* ignore */ });
+    });
+    pc.ontrack = function (e) {
+      if (m.pc !== pc) return;
+      m.stream.addTrack(e.track);
+      if (m.audioEl) m.audioEl.srcObject = m.stream;
+      if (m.videoEl) m.videoEl.srcObject = m.stream;
+    };
+    pc.onconnectionstatechange = function () {
+      if (m.pc !== pc) return;
+      if (pc.connectionState === "failed" || pc.connectionState === "closed") {
+        closePc(m); // evaluate() retries the offer later
+        roomError("A connection to " + m.name + " dropped. Retrying.");
+      }
+    };
+    return pc;
+  }
+  function waitGather(pc) {
+    return new Promise(function (resolve) {
+      if (pc.iceGatheringState === "complete") { resolve(); return; }
+      var t = null;
+      function done() {
+        clearTimeout(t);
+        pc.removeEventListener("icegatheringstatechange", check);
+        resolve();
+      }
+      function check() { if (pc.iceGatheringState === "complete") done(); }
+      pc.addEventListener("icegatheringstatechange", check);
+      t = setTimeout(done, GATHER_MS);
+    });
+  }
+  function startOffer(r, m) {
+    m.lastOffer = Date.now();
+    var nonce = randomId();
+    var pc = makePc(r, m);
+    m.nonce = nonce;
+    pc.createOffer().then(function (o) {
+      return pc.setLocalDescription(o);
+    }).then(function () {
+      return waitGather(pc);
+    }).then(function () {
+      if (m.pc !== pc) return;
+      return sendSdp(r, m.id, "o", nonce, pc.localDescription.sdp);
+    }).catch(function (e) {
+      roomError(friendly(e));
+    });
+  }
+  function handleOffer(r, m, nonce, sdp) {
+    if (!(m.id < r.myId)) return; // only the lower id offers
+    var pc = makePc(r, m);
+    m.nonce = nonce;
+    pc.setRemoteDescription({ type: "offer", sdp: sdp }).then(function () {
+      return pc.createAnswer();
+    }).then(function (a) {
+      return pc.setLocalDescription(a);
+    }).then(function () {
+      return waitGather(pc);
+    }).then(function () {
+      if (m.pc !== pc) return;
+      return sendSdp(r, m.id, "a", nonce, pc.localDescription.sdp);
+    }).catch(function (e) {
+      roomError(friendly(e));
+    });
+  }
+  function handleAnswer(r, m, nonce, sdp) {
+    var pc = m.pc;
+    if (!pc || m.nonce !== nonce || pc.signalingState !== "have-local-offer") return;
+    pc.setRemoteDescription({ type: "answer", sdp: sdp }).catch(function (e) {
+      roomError(friendly(e));
+    });
+  }
+
+  // one signal message from a group; SDP parts are put back together in order
+  function handleSig(r, msg, when) {
+    var m = ensureMember(r, msg.f, "Guest", when);
+    var key = msg.k + ":" + msg.x;
+    if (Object.keys(m.parts).length > 12) m.parts = {};
+    var entry = m.parts[key] || (m.parts[key] = { c: Number(msg.c), got: [], n: 0 });
+    if (entry.got[msg.i] === undefined) { entry.got[msg.i] = String(msg.d); entry.n += 1; }
+    if (entry.n < entry.c) return;
+    delete m.parts[key];
+    var sdp = entry.got.join("");
+    if (msg.k === "o") handleOffer(r, m, msg.x, sdp);
+    else if (msg.k === "a") handleAnswer(r, m, msg.x, sdp);
+  }
+
+  // decides who is in the group, who connects, and whether this phone is full
+  function evaluate(r) {
+    if (r.leaving) return;
+    var now = Date.now();
+    var all = allMembers(r).sort(byJoin);
+    if (all.indexOf(r.me) >= GROUP_MAX) {
+      leaveRoom(r, "This group is full. Pick another group.");
+      return;
+    }
+    var top = all.slice(0, GROUP_MAX);
+    all.forEach(function (m) {
+      if (m.isMe) return;
+      if (top.indexOf(m) < 0) { removeMember(r, m.id); return; } // over the cap: not shown, no connection
+      // the lower id offers; a pair that is not connected yet gets a fresh offer after a short wait
+      if (r.myId < m.id && now - m.lastOffer > OFFER_RETRY_MS && (!m.pc || m.pc.connectionState !== "connected")) startOffer(r, m);
+    });
+  }
+
+  function tick(r) {
+    if (r.leaving) return;
+    var now = Date.now();
+    Array.from(r.members.values()).forEach(function (m) {
+      if (now - m.lastSeen > STALE_MS) removeMember(r, m.id);
+    });
+    evaluate(r);
+  }
+
+  // ---- live link to the group (SSE), with a slower poll as fallback ----
+  function roomStatusText(r, t) { if (callState === r) roomStatus.textContent = t; }
+  function onRoomEvent(r, ev) {
+    if (r.leaving || !ev || ev.event !== "message" || ev.topic !== r.topic || typeof ev.message !== "string") return;
+    if (!ev.id || r.seen.has(ev.id)) return;
+    r.seen.add(ev.id);
+    if (r.seen.size > 400) r.seen.delete(r.seen.values().next().value);
+    r.lastId = ev.id;
+    var msg;
+    try { msg = JSON.parse(ev.message); } catch (x) { return; }
+    if (!msg || typeof msg.f !== "string" || msg.f === r.myId) return;
+    var when = (Number(ev.time) * 1000) || Date.now();
+    if (msg.t === "hello") {
+      if (Date.now() - when > STALE_MS) return; // old replay
+      if (typeof msg.j !== "number") return;
+      var name = cleanName(msg.n) || "Guest";
+      var m = r.members.get(msg.f);
+      if (!m) {
+        m = ensureMember(r, msg.f, name, msg.j);
+      }
+      m.name = name;
+      m.joinedAt = msg.j;
+      m.lastSeen = Date.now();
+      renderRoom(r);
+      evaluate(r);
+    } else if (msg.t === "bye") {
+      removeMember(r, msg.f);
+      evaluate(r);
+    } else if (msg.t === "sig") {
+      if (msg.to !== r.myId || when < r.joinedMs - 10000) return;
+      handleSig(r, msg, when);
+    }
+  }
+  function connectRoomSse(r) {
+    if (r.leaving) return;
+    clearTimeout(r.retryTimer);
+    var url = roomUrl(r.topic) + "/sse?since=" + (r.lastId || ROOM_SINCE);
+    var src;
+    try { src = new EventSource(url); } catch (x) { roomLinkLost(r); return; }
+    r.sse = src;
+    src.onopen = function () {
+      if (r.sse !== src) return;
+      stopRoomPoll(r);
+      roomStatusText(r, "Live");
+    };
+    src.onmessage = function (e) {
+      var ev;
+      try { ev = JSON.parse(e.data); } catch (x) { return; }
+      onRoomEvent(r, ev);
+    };
+    src.onerror = function () {
+      if (r.sse !== src) return;
+      src.close();
+      r.sse = null;
+      roomLinkLost(r);
+    };
+  }
+  function roomLinkLost(r) {
+    if (r.leaving) return;
+    roomStatusText(r, "Link lost. Checking every 10 s");
+    startRoomPoll(r);
+    clearTimeout(r.retryTimer);
+    r.retryTimer = setTimeout(function () { connectRoomSse(r); }, ROOM_RETRY_MS);
+  }
+  function startRoomPoll(r) {
+    if (r.pollTimer) return;
+    r.pollTimer = setInterval(function () { pollRoom(r); }, ROOM_POLL_MS);
+    pollRoom(r);
+  }
+  function stopRoomPoll(r) {
+    if (r.pollTimer) { clearInterval(r.pollTimer); r.pollTimer = null; }
+  }
+  function pollRoom(r) {
+    if (r.polling || r.leaving) return;
+    r.polling = true;
+    relayText("GET", roomUrl(r.topic) + "/json?poll=1&since=" + (r.lastId || ROOM_SINCE)).then(function (text) {
+      String(text).split("\n").forEach(function (line) {
+        if (!line.trim()) return;
+        var ev;
+        try { ev = JSON.parse(line); } catch (x) { return; }
+        onRoomEvent(r, ev);
+      });
+    }).catch(function (err) {
+      roomError(friendly(err));
+    }).then(function () { r.polling = false; });
+  }
+
+  // ---- microphone and camera ----
+  function setCallMode(on) {
+    if (window.NativeCall && typeof window.NativeCall.setCallMode === "function") {
+      try { window.NativeCall.setCallMode(!!on); } catch (x) { /* not on the app: ignore */ }
+    }
+  }
+  function getMedia(kind) {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      return Promise.reject(new Error("this phone cannot use the microphone here"));
+    }
+    return navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true },
+      video: kind === "video" ? { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } } : false
+    });
+  }
+
+  function joinRoom(kind, idx) {
+    if (callState) return;
+    var g = GROUPS[kind][idx];
+    if (!g) return;
+    if (occ[g.topic] >= GROUP_MAX) { showToast("This group is full."); return; }
+    setGroupsStatus("Allow the microphone" + (kind === "video" ? " and camera" : "") + " to join.");
+    getMedia(kind).then(function (stream) {
+      if (callState) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
+      startRoom(kind, idx, stream);
+    }).catch(function () {
+      setGroupsStatus("Could not start. Allow the microphone and camera, then try again.");
+      showToast("Allow Microphone and Camera for this app, then try again.");
+    });
+  }
+
+  function startRoom(kind, idx, stream) {
+    var g = GROUPS[kind][idx];
+    var now = Date.now();
+    var r = {
+      kind: kind, title: g.title, topic: g.topic,
+      myId: randomId(), myName: myName || "Guest", joinedAt: now, joinedMs: now,
+      localStream: stream, members: new Map(), seen: new Set(), lastId: "",
+      sse: null, pollTimer: null, polling: false, retryTimer: null, helloTimer: null, tickTimer: null,
+      leaving: false, camOn: true, muted: false, facing: "user", flipping: false
+    };
+    callState = r;
+    r.me = newMember(r.myId, r.myName, now, true);
+    r.me.stream = stream;
+    buildMemberEl(r, r.me);
+    if (r.me.videoEl) {
+      r.me.videoEl.srcObject = stream;
+    }
+    r.me.el.classList.add("me-el");
+    roomTitle.textContent = r.title;
+    roomEl.classList.toggle("mode-video", kind === "video");
+    muteBtn.textContent = "Mute";
+    camBtn.textContent = "Camera off";
+    roomError("");
+    roomStatus.textContent = "Connecting...";
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.resume) audioCtx.resume();
+    } catch (x) { audioCtx = null; }
+    setCallMode(true);
+    renderRoom(r);
+    show("room");
+    sendHello(r);
+    r.helloTimer = setInterval(function () { sendHello(r); }, HELLO_MS);
+    r.tickTimer = setInterval(function () { tick(r); }, TICK_MS);
+    connectRoomSse(r);
+    evaluate(r);
+    if (!meterTimer) meterTimer = setInterval(meter, 200);
+  }
+
+  // speaking indicator from the sound level of each person
+  function ensureAnalyser(m) {
+    if (!audioCtx || !m.stream) return;
+    var at = m.stream.getAudioTracks()[0];
+    if (!at || m.srcTrack === at) return;
+    if (m.src) { try { m.src.disconnect(); } catch (x) { /* ignore */ } }
+    try {
+      m.src = audioCtx.createMediaStreamSource(new MediaStream([at]));
+      m.analyser = audioCtx.createAnalyser();
+      m.analyser.fftSize = 512;
+      m.buf = new Float32Array(512);
+      m.src.connect(m.analyser);
+      m.srcTrack = at;
+    } catch (x) { m.analyser = null; }
+  }
+  function meter() {
+    var r = callState;
+    if (!r) return;
+    var now = Date.now();
+    allMembers(r).forEach(function (m) {
+      ensureAnalyser(m);
+      if (m.analyser && m.buf) {
+        m.analyser.getFloatTimeDomainData(m.buf);
+        var s = 0;
+        for (var i = 0; i < m.buf.length; i++) s += m.buf[i] * m.buf[i];
+        if (Math.sqrt(s / m.buf.length) > SPEAK_LEVEL) m.speakUntil = now + 600;
+      }
+      if (m.el) m.el.classList.toggle("speak", now < m.speakUntil);
+    });
+  }
+
+  // ---- controls inside a group ----
+  muteBtn.addEventListener("click", function () {
+    var r = callState;
+    if (!r) return;
+    r.muted = !r.muted;
+    r.localStream.getAudioTracks().forEach(function (t) { t.enabled = !r.muted; });
+    muteBtn.textContent = r.muted ? "Unmute" : "Mute";
+  });
+  camBtn.addEventListener("click", function () {
+    var r = callState;
+    if (!r || r.kind !== "video") return;
+    r.camOn = !r.camOn;
+    r.localStream.getVideoTracks().forEach(function (t) { t.enabled = r.camOn; });
+    if (r.me.offEl) r.me.offEl.classList.toggle("hidden", r.camOn);
+    camBtn.textContent = r.camOn ? "Camera off" : "Camera on";
+  });
+  flipBtn.addEventListener("click", function () {
+    var r = callState;
+    if (!r || r.kind !== "video" || r.flipping) return;
+    r.flipping = true;
+    var next = r.facing === "user" ? "environment" : "user";
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: next } } }).then(function (s) {
+      var nt = s.getVideoTracks()[0];
+      if (!nt) throw new Error("no camera found");
+      if (r.leaving) { nt.stop(); return; }
+      nt.enabled = r.camOn;
+      var old = r.localStream.getVideoTracks()[0];
+      var jobs = [];
+      r.members.forEach(function (m) {
+        if (!m.pc) return;
+        m.pc.getSenders().forEach(function (snd) {
+          if (snd.track && snd.track.kind === "video") jobs.push(snd.replaceTrack(nt).catch(function () {}));
+        });
+      });
+      return Promise.all(jobs).then(function () {
+        if (old) { r.localStream.removeTrack(old); old.stop(); }
+        r.localStream.addTrack(nt);
+        r.facing = next;
+        if (r.me.videoEl) { r.me.videoEl.srcObject = null; r.me.videoEl.srcObject = r.localStream; }
+      });
+    }).catch(function (e) {
+      roomError("Could not switch camera: " + describe(e));
+    }).then(function () { r.flipping = false; });
+  });
+  $("btn-leave").addEventListener("click", function () { if (callState) leaveRoom(callState, ""); });
+  $("room-home").addEventListener("click", function () {
+    if (callState) leaveRoom(callState, "");
+    show("home");
+  });
+
+  function leaveRoom(r, reason) {
+    if (!r || r.leaving) return;
+    r.leaving = true;
+    publishTo(r.topic, { t: "bye", f: r.myId }).catch(function () { /* the others will drop us after a short wait */ });
+    clearInterval(r.helloTimer);
+    clearInterval(r.tickTimer);
+    clearTimeout(r.retryTimer);
+    stopRoomPoll(r);
+    if (r.sse) { r.sse.close(); r.sse = null; }
+    allMembers(r).forEach(function (m) { closePc(m); });
+    r.members.forEach(function (m) { if (m.audioEl) { m.audioEl.srcObject = null; m.audioEl.remove(); } });
+    r.members.clear();
+    r.localStream.getTracks().forEach(function (t) { t.stop(); });
+    roomList.textContent = "";
+    roomError("");
+    callState = null;
+    setCallMode(false);
+    show("groups");
+    if (reason) showToast(reason);
+  }
+
+  // ---------- start ----------
+  nameInput.value = myNameSaved;
   updCounter();
   updateEmpty();
   openNameScreen();
