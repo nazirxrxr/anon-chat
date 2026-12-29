@@ -222,7 +222,9 @@ public class ChatService extends Service {
     // TLS on top of the plain socket. The host name is sent (SNI) and the certificate must match it.
     private static SSLSocket tlsSocket(Socket plain, String host) throws IOException {
         try {
-            SSLSocket s = (SSLSocket) SSLSocketFactory.getDefault().createSocket(plain, host, TLS_PORT, true);
+            // getDefault() is typed as the generic factory, so the SSL factory is cast first
+            SSLSocketFactory f = (SSLSocketFactory) SSLSocketFactory.getDefault();
+            SSLSocket s = (SSLSocket) f.createSocket(plain, host, TLS_PORT, true);
             SSLParameters sp = s.getSSLParameters();
             sp.setEndpointIdentificationAlgorithm("HTTPS");
             s.setSSLParameters(sp);
