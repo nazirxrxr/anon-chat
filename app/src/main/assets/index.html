@@ -119,6 +119,14 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
 #viewer img{max-width:100%;max-height:100%;object-fit:contain}
 #toast{position:fixed;left:50%;bottom:110px;transform:translateX(-50%);background:#fff;color:#000;padding:10px 14px;border-radius:8px;font-size:14px;max-width:90%;z-index:40;opacity:0;transition:opacity .2s;pointer-events:none}
 #toast.show{opacity:1}
+#chat{background:#000 url("chat-wallpaper.jpg") center / cover no-repeat fixed}
+#chat header,#chat #call-bar,#chat #composer,#chat #log{background:rgba(0,0,0,.55)}
+#chat #list{background:transparent}
+#chat .msg,#chat .txt{overflow-wrap:anywhere;word-break:break-word;white-space:pre-wrap}
+#chat .meta{color:#333}
+#chat #empty{color:#fff;text-shadow:0 1px 3px #000}
+#chat #log{color:#fff}
+#notify-btn .bs{display:block}
 </style>
 </head>
 <body>
@@ -140,9 +148,10 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
   </header>
   <button id="home-strip" class="hidden" type="button"></button>
   <div class="boxes">
-    <button class="bigbox" type="button" data-go="call">Call<span class="bs">Voice call. 5 groups of 6 people</span></button>
-    <button class="bigbox" type="button" data-go="video">Video Call<span class="bs">Video call. 5 groups of 6 people</span></button>
-    <button class="bigbox" type="button" data-go="chat">Chat<span class="bs">Text chat room</span></button>
+    <button class="bigbox" type="button" data-go="call">Call<span class="bs">Voice call. No limit on people</span></button>
+    <button class="bigbox" type="button" data-go="video">Video Call<span class="bs">Video call. Quality drops with many people</span></button>
+    <button class="bigbox" type="button" data-go="chat">Chat<span class="bs">Text chat room. Last 1 hour</span></button>
+    <button class="bigbox" id="notify-btn" type="button">Notifications: ON<span class="bs">Shows new chat messages when the app is in the background</span></button>
   </div>
 </section>
 
@@ -199,10 +208,9 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
   </div>
   <div id="log" class="hidden"></div>
   <form id="composer" autocomplete="off">
-    <div id="counter">0/50</div>
     <div class="row">
       <button id="photo-btn" type="button" tabindex="-1">Photo</button>
-      <input id="inp" type="text" maxlength="50" placeholder="Type a message" autocomplete="off" enterkeyhint="send">
+      <input id="inp" type="text" placeholder="Type a message" autocomplete="off" enterkeyhint="send">
       <button id="send" type="button" tabindex="-1">Send</button>
     </div>
   </form>
@@ -240,62 +248,34 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
 (function () {
   "use strict";
   // ---------- constants ----------
-  var TOPIC = "anonchat-d999cd255d9a57c6148a552ecb10517c";
-  var RELAY = "https://ntfy.sh/" + TOPIC;
-  var HISTORY_URL = RELAY + "/json?poll=1&since=1h";
-  var LIVE_URL = RELAY + "/sse?since=1h";
-  var HOUR_MS = 60 * 60 * 1000;
-  var PRUNE_MS = 15000;
-  var MAX_CHARS = 50;
-  var COOLDOWN_MS = 2000;
-  var POLL_MS = 3000;
-  var LIVE_RETRY_MS = 20000;
-  var NATIVE_TIMEOUT_MS = 30000;
-  var PHOTO_TIMEOUT_MS = 90000;
-  var NAME_KEY = "anonchat_last_name";
-  var IDS_KEY = "anonchat_my_ids";
-  var OLD_CID_KEY = "anonchat_client_id"; // from the first version, used to recognise old own messages
+  var PROD_PREFIX = "pnroom-59643e557240795546140410";
+  var PREFIX = PROD_PREFIX;
+  if (typeof window.__PN_PREFIX === "string" && /^pnroom[a-z]*-[a-f0-9]{8,40}$/.test(window.__PN_PREFIX)) PREFIX = window.__PN_PREFIX;
+  var NT_PREFIX = "pnroomfb-" + PREFIX.split("-")[1] + "-";   // free relay used only as a backup
+  var BROKERS = ["wss://broker.hivemq.com:8884/mqtt", "wss://broker.emqx.io:8084/mqtt"];
+  var MQ_CONNECT_MS = 6000, MQ_PUB_MS = 15000, MQ_PHOTO_MS = 30000, MQ_PING_MS = 25000, MQ_DEAD_MS = 70000;
+  var BACKUP_AFTER_MS = 8000, PROBE_MS = 15000, POLL_MS = 3000;
+  var HOUR_MS = 60 * 60 * 1000, PRUNE_MS = 15000, DUP_MS = 300;
+  var PART_CHARS = 3000, BACKUP_PART_BYTES = 2000, NATIVE_TIMEOUT_MS = 30000, PHOTO_TIMEOUT_MS = 90000;
+  var NAME_KEY = "anonchat_last_name", CID_KEY = "pnroom_cid", NOTIFY_KEY = "pnroom_notify", ASKED_KEY = "pnroom_notify_asked";
   var ATT_PREFIX = "https://ntfy.sh/file/";
-  var PHOTO_TARGET = 250 * 1024;   // aim for this size after shrinking
-  var PHOTO_MAX = 600 * 1024;      // never upload more than this
-
-  // call groups: 5 voice groups and 5 video groups, each a separate relay topic
-  var GROUP_MAX = 6;
+  var PHOTO_TARGET = 110 * 1024, PHOTO_MAX = 150 * 1024;
+  var SAFETY_CAP = 30;   // silent safety valve only, never shown
   var GROUPS = {
     call: [
-      { title: "Call 1", topic: "anonchat-call-1-d9d88df524bb72afa39c1b038ec477f0" },
-      { title: "Call 2", topic: "anonchat-call-2-adb1a6a0efa3e276da8fabb0245a94d6" },
-      { title: "Call 3", topic: "anonchat-call-3-0658dba37c9ec983ea094dad99a4a103" },
-      { title: "Call 4", topic: "anonchat-call-4-52b74c139f40dfc91cdf0192c2da0b45" },
-      { title: "Call 5", topic: "anonchat-call-5-903e70f9a90ab64821eb578b694ba514" }
+      { title: "Call 1", topic: "call-1" }, { title: "Call 2", topic: "call-2" }, { title: "Call 3", topic: "call-3" },
+      { title: "Call 4", topic: "call-4" }, { title: "Call 5", topic: "call-5" }
     ],
     video: [
-      { title: "Video 1", topic: "anonchat-video-1-c26cb9b16738afac908e02a310606c5e" },
-      { title: "Video 2", topic: "anonchat-video-2-75ee628ffbb6319e198075d8c99ba15c" },
-      { title: "Video 3", topic: "anonchat-video-3-be2dfd35dc17705f0803e60726a15292" },
-      { title: "Video 4", topic: "anonchat-video-4-a53c099451826738c877bcceab1f1a46" },
-      { title: "Video 5", topic: "anonchat-video-5-5ee45fe4eb8a9b56186c738353d2d0d8" }
+      { title: "Video 1", topic: "video-1" }, { title: "Video 2", topic: "video-2" }, { title: "Video 3", topic: "video-3" },
+      { title: "Video 4", topic: "video-4" }, { title: "Video 5", topic: "video-5" }
     ]
   };
-  // The public relay allows about 250 published messages per day per phone (chat included),
-  // so presence is a 30 s heartbeat. A member is dropped after 90 s without one.
-  var HELLO_MS = 30000;
-  var STALE_MS = 90000;
-  var TICK_MS = 5000;
-  var OFFER_RETRY_MS = 30000;   // re-offer if a pair is still not connected after this
-  var LIST_MS = 8000;
-  var LIST_SINCE = "90s";
-  var ROOM_SINCE = "90s";
-  var ROOM_POLL_MS = 10000;
-  var ROOM_RETRY_MS = 20000;
-  var GATHER_MS = 2500;         // wait for ICE candidates (max), then send the full SDP
-  var SIG_CHUNK = 2000;         // characters of SDP per relay message (relay messages must stay under 4 KB)
-  var SIG_MAX_AGE_MS = 30000;   // ignore old signalling replays
-  var REQ_GUARD_MS = 5000;
-  var DISC_RESTART_MS = 6000;   // 'disconnected' that does not recover: rebuild the link
-  var FAIL_RETRY_MS = 2000;     // wait before rebuilding a failed link
-  var SPEAK_LEVEL = 0.02;
-  // STUN for the direct path, plus a free public TURN relay for phones behind strict networks
+  var ALL_KEYS = ["call-1", "call-2", "call-3", "call-4", "call-5", "video-1", "video-2", "video-3", "video-4", "video-5"];
+  var NT_TOPICS = [NT_PREFIX + "chat"].concat(ALL_KEYS.map(function (k) { return NT_PREFIX + k; }));
+  var HELLO_MS = 20000, STALE_MS = 60000, TICK_MS = 5000, LIST_MS = 3000;
+  var OFFER_RETRY_MS = 30000, GATHER_MS = 2500, SIG_CHUNK = 2000, SIG_MAX_AGE_MS = 30000;
+  var REQ_GUARD_MS = 5000, DISC_RESTART_MS = 6000, FAIL_RETRY_MS = 2000, SPEAK_LEVEL = 0.02;
   var ICE_SERVERS = [
     { urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302", "stun:stun2.l.google.com:19302", "stun:stun3.l.google.com:19302"] },
     { urls: ["turn:openrelay.metered.ca:80", "turn:openrelay.metered.ca:80?transport=tcp",
@@ -305,12 +285,14 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
   ];
   var MEDIA_ERR = "Could not use the microphone or camera. Allow them for this app, then try again.";
 
+  // ---------- page elements ----------
   function $(id) { return document.getElementById(id); }
   function noop() {}
+  var enc = new TextEncoder(), dec = new TextDecoder();
   var nameScreen = $("name-screen"), nameInput = $("name-input"), nameGo = $("name-go"), nameChange = $("name-change");
   var statusEl = $("status"), list = $("list"), emptyEl = $("empty"), logEl = $("log");
-  var form = $("composer"), inp = $("inp"), counter = $("counter"), sendBtn = $("send"), toast = $("toast");
-  var photoBtn = $("photo-btn"), photoFile = $("photo-file");
+  var form = $("composer"), inp = $("inp"), sendBtn = $("send"), toast = $("toast");
+  var photoBtn = $("photo-btn"), photoFile = $("photo-file"), notifyBtn = $("notify-btn");
   var homeName = $("home-name"), homeStrip = $("home-strip"), groupList = $("group-list"), groupsTitle = $("groups-title"), groupsStatus = $("groups-status");
   var roomTitle = $("room-title"), roomSub = $("room-sub"), roomStatus = $("room-status-line"), roomErr = $("room-error");
   var roomList = $("room-list"), roomEl = $("room"), audioBox = $("audio-box"), callHolder = $("call-holder");
@@ -327,15 +309,19 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
 
   var myName = "";
   var myNameSaved = localStorage.getItem(NAME_KEY) || "";
-  var legacyCid = localStorage.getItem(OLD_CID_KEY) || "";
-  var mineIds = [];
-  try { mineIds = JSON.parse(localStorage.getItem(IDS_KEY) || "[]"); } catch (x) { mineIds = []; }
-  if (!Array.isArray(mineIds)) mineIds = [];
-  var mineSet = new Set(mineIds);
+  var CID = localStorage.getItem(CID_KEY) || "";
+  if (!/^[a-f0-9]{16}$/.test(CID)) {
+    CID = "";
+    for (var k = 0; k < 8; k++) CID += ("0" + Math.floor(Math.random() * 256).toString(16)).slice(-2);
+    var ra = new Uint8Array(8);
+    crypto.getRandomValues(ra);
+    CID = Array.prototype.map.call(ra, function (b) { return ("0" + b.toString(16)).slice(-2); }).join("");
+    try { localStorage.setItem(CID_KEY, CID); } catch (x) { /* storage full: keep for this run */ }
+  }
 
-  var items = [];           // { ts, el, timeEl, rid, bid }
-  var byId = new Map();     // relay id -> record
-  var byBody = new Map();   // body id (sent by a phone) -> record
+  var items = [];           // { ts, el, timeEl, rid, bid, mine, topic }
+  var byId = new Map();     // transport id -> record
+  var byBody = new Map();   // body id -> record
 
   function cleanName(s) { return String(s == null ? "" : s).replace(/\s+/g, " ").trim().slice(0, 20); }
   function randomId() {
@@ -356,6 +342,7 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
     if (text !== undefined) n.textContent = text;
     return n;
   }
+  function utf8Len(s) { return enc.encode(s).length; }
 
   var toastTimer = null;
   function showToast(t) {
@@ -364,8 +351,6 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { toast.classList.remove("show"); }, 2500);
   }
-
-  // small on-screen log, keeps the last 3 lines
   var logLines = [];
   function logLine(t) {
     logLines.push(hhmm(Date.now()) + "  " + t);
@@ -375,7 +360,6 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
   }
 
   // ---------- screens ----------
-  // Switching screens never touches a call: connections stay up in the background.
   function show(name) {
     var prev = cur;
     cur = name;
@@ -397,13 +381,11 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
     if (on) homeStrip.textContent = "In call: " + callState.title + " - tap to return";
   }
 
-  // ---- network: native Android bridge when present, page requests otherwise ----
+  // ---------- native bridge (Android) or page requests ----------
   var native = (window.NativeRelay && typeof window.NativeRelay.publish === "function" &&
                 typeof window.NativeRelay.poll === "function") ? window.NativeRelay : null;
   var nativeWaiting = {};
   var nativeSeq = 0;
-
-  // called by the app when a native request has finished
   window.__nativeRelayDone = function (raw) {
     var r = null;
     try { r = typeof raw === "string" ? JSON.parse(raw) : raw; } catch (x) { return; }
@@ -412,7 +394,6 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
     delete nativeWaiting[r.id];
     done(r);
   };
-
   function relayErrorText(status, text) {
     var msg = "HTTP " + status;
     try {
@@ -421,7 +402,6 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
     } catch (x) { /* not a JSON reply */ }
     return msg;
   }
-
   function nativeRequest(send, timeoutMs) {
     return new Promise(function (resolve, reject) {
       nativeSeq += 1;
@@ -445,7 +425,6 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
       }
     });
   }
-
   function fetchText(url, init) {
     return fetch(url, init).then(function (r) {
       return r.text().then(function (t) {
@@ -456,12 +435,9 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
       throw new Error("no reply: " + describe(e));
     });
   }
-
   function relayText(method, url, body) {
     if (native) {
-      if (method === "POST") {
-        return nativeRequest(function (id) { native.publish(url, body, id); });
-      }
+      if (method === "POST") return nativeRequest(function (id) { native.publish(url, body, id); });
       return nativeRequest(function (id) { native.poll(url, id); });
     }
     return fetchText(url, method === "POST" ? { method: "POST", body: body } : { method: "GET", cache: "no-store" });
@@ -484,6 +460,8 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
     myNameSaved = n;
     localStorage.setItem(NAME_KEY, n);
     updateHomeName();
+    configureNotify(n);
+    askNotifyOnce();
     show(nameReturn === "name" || !nameReturn ? "home" : nameReturn);
   }
   nameInput.addEventListener("input", syncName);
@@ -493,20 +471,20 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
   $("home-name-change").addEventListener("click", openNameScreen);
 
   // ---------- home and buttons ----------
-  document.querySelectorAll(".bigbox").forEach(function (b) {
+  document.querySelectorAll(".bigbox[data-go]").forEach(function (b) {
     b.addEventListener("click", function () {
       var go = b.getAttribute("data-go");
       if (go === "chat") show("chat");
       else openGroups(go, "home");
     });
   });
+  notifyBtn.addEventListener("click", toggleNotify);
   homeStrip.addEventListener("click", function () { if (callState) show("room"); });
   $("groups-back").addEventListener("click", function () { show(groupsFrom === "chat" ? "chat" : "home"); });
-  $("room-home").addEventListener("click", function () { show("home"); }); // the call keeps running
+  $("room-home").addEventListener("click", function () { show("home"); });
   $("room-chat").addEventListener("click", function () { show("chat"); });
   $("chat-home").addEventListener("click", function () { show("home"); });
 
-  // ---------- Call menu in chat ----------
   function openCallMenu() {
     if (callState) { showToast("You are already in a call."); return; }
     callMenu.classList.remove("hidden");
@@ -527,7 +505,6 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
     else if (pick === "call") openGroups("call", "chat");
   });
 
-  // ---------- photo viewer ----------
   function openViewer(url) {
     viewerImg.src = url;
     viewer.classList.remove("hidden");
@@ -542,7 +519,7 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
   window.__pnBack = function () {
     if (!viewer.classList.contains("hidden")) { closeViewer(); return true; }
     if (callMenuOpen) { closeCallMenu(); return true; }
-    if (cur === "room") { show("home"); return true; }                 // the call keeps running
+    if (cur === "room") { show("home"); return true; }
     if (cur === "chat" && callState && callState.kind === "video" && floatMode !== "small") {
       setFloatMode("small");
       return true;
@@ -556,25 +533,357 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
     return false;
   };
 
-  // ---------- chat: messages ----------
-  function rememberMine(bid) {
-    mineIds.push(bid);
-    if (mineIds.length > 300) mineIds = mineIds.slice(-300);
-    mineSet = new Set(mineIds);
-    try { localStorage.setItem(IDS_KEY, JSON.stringify(mineIds)); } catch (x) { /* storage full: ignore */ }
+  // ---------- notifications and audio bridges ----------
+  var notifyBridge = (window.NativeNotify && typeof window.NativeNotify.setEnabled === "function") ? window.NativeNotify : null;
+  function notifyIsOn() {
+    if (notifyBridge && typeof notifyBridge.isEnabled === "function") {
+      try { return !!notifyBridge.isEnabled(); } catch (x) { return true; }
+    }
+    return localStorage.getItem(NOTIFY_KEY) !== "0";
+  }
+  function updateNotifyBtn() {
+    notifyBtn.firstChild.nodeValue = "Notifications: " + (notifyIsOn() ? "ON" : "OFF");
+  }
+  function toggleNotify() {
+    var on = !notifyIsOn();
+    if (notifyBridge) { try { notifyBridge.setEnabled(on); } catch (x) { /* ignore */ } }
+    try { localStorage.setItem(NOTIFY_KEY, on ? "1" : "0"); } catch (x) { /* ignore */ }
+    updateNotifyBtn();
+    if (on) askNotifyOnce(true);
+  }
+  function configureNotify(name) {
+    if (!notifyBridge || typeof notifyBridge.configure !== "function") return;
+    var nm = cleanName(name || myNameSaved);
+    if (!nm) return;
+    try { notifyBridge.configure(CID, nm, PREFIX); } catch (x) { /* ignore */ }
+  }
+  function askNotifyOnce(force) {
+    if (!notifyBridge || typeof notifyBridge.askPermission !== "function") return;
+    if (!force) {
+      if (localStorage.getItem(ASKED_KEY)) return;
+      try { localStorage.setItem(ASKED_KEY, "1"); } catch (x) { /* ignore */ }
+    }
+    try { notifyBridge.askPermission(); } catch (x) { /* ignore */ }
+  }
+  // Call audio route: "speaker", "earpiece" or "headset" (earbuds or wired headset)
+  function nativeRoute() {
+    if (typeof nativeAudio === "undefined" || !nativeAudio || typeof nativeAudio.getRoute !== "function") return "";
+    try { return String(nativeAudio.getRoute() || ""); } catch (x) { return ""; }
+  }
+  function headsetOn() {
+    if (typeof nativeAudio === "undefined" || !nativeAudio || typeof nativeAudio.headset !== "function") return false;
+    try { return !!nativeAudio.headset(); } catch (x) { return false; }
+  }
+  function speakerOn(r) {
+    var rt = nativeRoute();
+    if (rt) return rt === "speaker";
+    return !!r.speaker;
+  }
+  function speakerLabel(r) {
+    if (speakerOn(r)) return "Speaker: ON";
+    return headsetOn() ? "Speaker: OFF (Earbuds)" : "Speaker: OFF";
   }
 
+  // ---------- MQTT 3.1.1 over WebSocket (small hand-written client) ----------
+  function mqStr(s) {
+    var b = enc.encode(s);
+    var o = new Uint8Array(b.length + 2);
+    o[0] = b.length >> 8;
+    o[1] = b.length & 255;
+    o.set(b, 2);
+    return o;
+  }
+  function mqVar(n) {
+    var out = [];
+    do {
+      var d = n % 128;
+      n = Math.floor(n / 128);
+      if (n > 0) d |= 128;
+      out.push(d);
+    } while (n > 0);
+    return out;
+  }
+  function mqPacket(type, flags, parts) {
+    var len = 0;
+    parts.forEach(function (p) { len += p.length; });
+    var head = [(type << 4) | flags].concat(mqVar(len));
+    var out = new Uint8Array(head.length + len);
+    out.set(head, 0);
+    var off = head.length;
+    parts.forEach(function (p) { out.set(p, off); off += p.length; });
+    return out;
+  }
+  // h: { onup(c), onmsg(topic, payload, retained), ondown(reason) }
+  function mqConnect(url, h) {
+    var c = { up: false, closed: false, lastRx: Date.now(), pid: 0, pend: {}, ws: null, idx: 0, attempt: false, gone: false };
+    var buf = new Uint8Array(0);
+    var connTimer = null, pingTimer = null, watchTimer = null;
+    var ws = null;
+    try { ws = new WebSocket(url, "mqtt"); } catch (e) { ws = null; }
+    c.ws = ws;
+    function stop(reason) {
+      if (c.closed) return;
+      c.closed = true;
+      c.up = false;
+      clearTimeout(connTimer);
+      clearInterval(pingTimer);
+      clearInterval(watchTimer);
+      Object.keys(c.pend).forEach(function (key) { clearTimeout(c.pend[key].t); c.pend[key].res(false); });
+      c.pend = {};
+      if (ws) { try { ws.close(); } catch (x) { /* already closed */ } }
+      h.ondown(reason);
+    }
+    c.close = function () { stop("closed"); };
+    c.send = function (bytes) {
+      if (!c.up || !ws || ws.readyState !== 1) return false;
+      try { ws.send(bytes); return true; } catch (x) { return false; }
+    };
+    c.publish = function (topic, payload, qos, retain, timeoutMs) {
+      return new Promise(function (resolve) {
+        if (!c.up) { resolve(false); return; }
+        var parts = [mqStr(topic)];
+        var pid = 0;
+        if (qos) {
+          c.pid = (c.pid % 65535) + 1;
+          pid = c.pid;
+          parts.push(new Uint8Array([pid >> 8, pid & 255]));
+        }
+        parts.push(payload);
+        var pkt = mqPacket(3, (qos ? 2 : 0) | (retain ? 1 : 0), parts);
+        if (!qos) { resolve(c.send(pkt)); return; }
+        var t = setTimeout(function () { delete c.pend[pid]; resolve(false); }, timeoutMs || MQ_PUB_MS);
+        c.pend[pid] = { res: resolve, t: t };
+        if (!c.send(pkt)) { clearTimeout(t); delete c.pend[pid]; resolve(false); }
+      });
+    };
+    function handle(type, flags, b) {
+      if (type === 2) { // CONNACK
+        if (c.up || b.length < 2 || b[1] !== 0) { stop("refused"); return; }
+        clearTimeout(connTimer);
+        c.up = true;
+        c.pid = (c.pid % 65535) + 1;
+        var sp = [new Uint8Array([c.pid >> 8, c.pid & 255])];
+        [PREFIX + "/chat/#", PREFIX + "/photo/#", PREFIX + "/room/#"].forEach(function (f) {
+          sp.push(mqStr(f));
+          sp.push(new Uint8Array([0]));
+        });
+        c.send(mqPacket(8, 2, sp));
+        pingTimer = setInterval(function () { c.send(new Uint8Array([192, 0])); }, MQ_PING_MS);
+        watchTimer = setInterval(function () { if (Date.now() - c.lastRx > MQ_DEAD_MS) stop("silent"); }, 5000);
+        h.onup(c);
+      } else if (type === 3) { // PUBLISH
+        var qos = (flags >> 1) & 3;
+        var retained = (flags & 1) === 1;
+        var tl = (b[0] << 8) | b[1];
+        var topic = dec.decode(b.subarray(2, 2 + tl));
+        var p = 2 + tl;
+        if (qos > 0) {
+          var pid = (b[p] << 8) | b[p + 1];
+          p += 2;
+          if (qos === 1) c.send(new Uint8Array([64, 2, pid >> 8, pid & 255]));
+        }
+        h.onmsg(topic, b.slice(p), retained);
+      } else if (type === 4) { // PUBACK
+        var id = (b[0] << 8) | b[1];
+        var pe = c.pend[id];
+        if (pe) { clearTimeout(pe.t); delete c.pend[id]; pe.res(true); }
+      }
+    }
+    function parse() {
+      while (!c.closed && buf.length >= 2) {
+        var i = 1, mult = 1, len = 0, b;
+        do {
+          if (i >= buf.length) return;
+          b = buf[i++];
+          len += (b & 127) * mult;
+          mult *= 128;
+        } while (b & 128);
+        if (buf.length < i + len) return;
+        var body = buf.subarray(i, i + len);
+        var type = buf[0] >> 4, flags = buf[0] & 15;
+        buf = buf.slice(i + len);
+        handle(type, flags, body);
+      }
+    }
+    if (!ws) { setTimeout(function () { stop("bad address"); }, 0); return c; }
+    ws.binaryType = "arraybuffer";
+    ws.onopen = function () {
+      connTimer = setTimeout(function () { stop("connect timeout"); }, MQ_CONNECT_MS);
+      ws.send(mqPacket(1, 0, [mqStr("MQTT"), new Uint8Array([4, 2, 0, 60]), mqStr("pn" + randomId())]));
+    };
+    ws.onmessage = function (ev) {
+      if (c.closed) return;
+      var add = new Uint8Array(ev.data);
+      var nb = new Uint8Array(buf.length + add.length);
+      nb.set(buf, 0);
+      nb.set(add, buf.length);
+      buf = nb;
+      c.lastRx = Date.now();
+      parse();
+    };
+    ws.onerror = function () { stop("socket error"); };
+    ws.onclose = function () { stop("socket closed"); };
+    return c;
+  }
+
+  // ---------- broker choice, failover and backup ----------
+  var mq = null;             // the live MQTT connection (up only)
+  var mqBackoff = 2000;
+  var reconnTimer = null, probeTimer = null, backupTimer = null, ntTimer = null;
+  var backupOn = false;
+  var ntBusy = false;
+  var ntSince = Math.floor(Date.now() / 1000) - 3600;
+  var ntSeen = new Set();
+
+  function updateStatus() {
+    var t;
+    if (mq && mq.up) t = mq.idx === 0 ? "Online (MQTT)" : "Online (backup)";
+    else if (backupOn) t = "Online (backup)";
+    else t = "Connecting...";
+    setStatus(t);
+    updateDebugAll();
+  }
+  function updateDebugAll() {
+    if (callState) updateDebug(callState);
+  }
+  function mqDial(i, probe) {
+    var c = mqConnect(BROKERS[i], {
+      onup: function () { adopt(c); },
+      onmsg: onMqMsg,
+      ondown: function (reason) { lost(c, reason); }
+    });
+    c.idx = i;
+    c.attempt = !probe;
+  }
+  function adopt(c) {
+    var old = mq;
+    mq = c;
+    c.attempt = false;
+    clearTimeout(reconnTimer);
+    clearTimeout(backupTimer);
+    clearTimeout(probeTimer);
+    stopBackup();
+    mqBackoff = 2000;
+    if (old && old !== c) old.close();
+    if (c.idx !== 0) probeTimer = setTimeout(probePrimary, PROBE_MS);
+    updateStatus();
+    // in a call: announce again right away on the live broker so others do not wait for the next hello
+    if (callState && !callState.leaving) sendHello(callState);
+  }
+  function probePrimary() {
+    if (!mq || mq.idx === 0) return;
+    mqDial(0, true);
+    probeTimer = setTimeout(probePrimary, PROBE_MS);
+  }
+  function nextDial(fromIdx) {
+    if (mq) return;
+    var next = (fromIdx + 1) % BROKERS.length;
+    var wait = 400;
+    if (next === 0) { wait = mqBackoff; mqBackoff = Math.min(mqBackoff * 2, 30000); }
+    clearTimeout(reconnTimer);
+    reconnTimer = setTimeout(function () { if (!mq) mqDial(next, false); }, wait);
+  }
+  function lost(c) {
+    if (c.gone) return;
+    c.gone = true;
+    if (c === mq) {
+      mq = null;
+      clearTimeout(probeTimer);
+      updateStatus();
+      armBackup();
+      nextDial(c.idx);
+    } else if (c.attempt && !mq) {
+      nextDial(c.idx);
+    }
+  }
+  function armBackup() {
+    clearTimeout(backupTimer);
+    backupTimer = setTimeout(startBackup, BACKUP_AFTER_MS);
+  }
+  function startBackup() {
+    if ((mq && mq.up) || backupOn) return;
+    backupOn = true;
+    clearInterval(ntTimer);
+    ntTimer = setInterval(ntTick, POLL_MS);
+    ntTick();
+    updateStatus();
+  }
+  function stopBackup() {
+    if (!backupOn) return;
+    backupOn = false;
+    clearInterval(ntTimer);
+    ntTimer = null;
+  }
+  // backup poll: one request for the chat topic and all room topics
+  function ntTick() {
+    if (ntBusy || !backupOn) return;
+    ntBusy = true;
+    var now = Math.floor(Date.now() / 1000);
+    relayText("GET", "https://ntfy.sh/" + NT_TOPICS.join(",") + "/json?poll=1&since=" + ntSince).then(function (text) {
+      String(text).split("\n").forEach(function (line) {
+        if (!line.trim()) return;
+        var ev;
+        try { ev = JSON.parse(line); } catch (x) { return; }
+        if (!ev || ev.event !== "message" || !ev.id || typeof ev.message !== "string") return;
+        if (ntSeen.has(ev.id)) return;
+        ntSeen.add(ev.id);
+        if (ntSeen.size > 800) ntSeen.delete(ntSeen.values().next().value);
+        var t = String(ev.topic || "");
+        if (t === NT_PREFIX + "chat") {
+          var body;
+          try { body = JSON.parse(ev.message); } catch (x) { return; }
+          ingest("n:" + ev.id, Number(body && body.ts) || 0, body, false);
+        } else if (t.indexOf(NT_PREFIX) === 0) {
+          roomIn(t.slice(NT_PREFIX.length), ev.message, (Number(ev.time) || 0) * 1000, "n:" + ev.id);
+        }
+      });
+      ntSince = now - 2;
+    }).catch(function (err) {
+      logLine("Backup check: " + describe(err));
+    }).then(function () { ntBusy = false; });
+  }
+  // publishes one chat text on the backup relay
+  function ntfyChat(body) {
+    return relayText("POST", "https://ntfy.sh/" + NT_PREFIX + "chat", JSON.stringify(body)).then(function (t) {
+      var j;
+      try { j = JSON.parse(t); } catch (x) { throw new Error("bad reply from relay"); }
+      if (!j || !j.id) throw new Error("reply had no message id");
+      return { rid: "n:" + j.id };
+    });
+  }
+
+  // incoming MQTT messages
+  function onMqMsg(topic, payload) {
+    var text = dec.decode(payload);
+    if (topic.indexOf(PREFIX + "/chat/") === 0 || topic.indexOf(PREFIX + "/photo/") === 0) {
+      onChatText(topic, text);
+    } else if (topic.indexOf(PREFIX + "/room/") === 0) {
+      roomIn(topic.slice(PREFIX.length + 6), text, Date.now(), "");
+    }
+  }
+  function onChatText(rid, text) {
+    if (!text) return;   // an empty retained message clears an old one
+    var body;
+    try { body = JSON.parse(text); } catch (x) { return; }
+    ingest(rid, Number(body && body.ts) || 0, body, false);
+  }
+
+  // ---------- chat: messages ----------
   function confirmRecord(rec, rid, tsMs) {
-    if (rid) { rec.rid = rid; byId.set(rid, rec); }
+    if (rid) {
+      rec.rid = rid;
+      byId.set(rid, rec);
+      if (rid.indexOf(PREFIX + "/") === 0) rec.topic = rid;
+    }
     if (tsMs) { rec.ts = tsMs; rec.timeEl.textContent = hhmm(tsMs); }
     rec.el.classList.remove("pending");
   }
-
-  // only links to a picture on the relay are shown as photos
   function validPhoto(p) {
     return (typeof p === "string" && p.length < 300 && p.indexOf(ATT_PREFIX) === 0) ? p : "";
   }
-  // fills a message body with text, or with the photo when there is one
+  function validImg(s) {
+    return (typeof s === "string" && s.length < 400000 && s.indexOf("data:image/jpeg;base64,") === 0) ? s : "";
+  }
   function fillBody(tx, text, photo) {
     tx.textContent = "";
     tx.classList.remove("ptx");
@@ -590,60 +899,48 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
     });
     tx.appendChild(img);
   }
-
-  // Adds a message once. Dedupes by relay id and by the id inside the body.
+  // Adds a message once. Dedupes by transport id and by the id inside the body.
   function ingest(rid, tsMs, body, pending) {
     if (!body || typeof body !== "object") return null;
-    var text = body.text !== undefined ? body.text : body.t;
-    if (typeof text !== "string") return null;
-    var photo = validPhoto(body.p);
+    var text = typeof body.text === "string" ? body.text : "";
+    var photo = validPhoto(body.p) || validImg(body.img);
     if (!photo && !text) return null;
     var bid = typeof body.id === "string" ? body.id : "";
-
     if (rid && byId.has(rid)) return byId.get(rid);
     if (bid && byBody.has(bid)) {
       var ex = byBody.get(bid);
-      if (!pending) confirmRecord(ex, rid, tsMs);
+      if (!pending && rid) confirmRecord(ex, rid, 0);
       return ex;
     }
-    if (!pending && (!tsMs || Date.now() - tsMs >= HOUR_MS)) return null; // older than 1 hour: hidden
-
-    var name = cleanName(body.name !== undefined ? body.name : body.n) || "Anon";
-    var mine = (bid && mineSet.has(bid)) || (!!legacyCid && body.c === legacyCid);
-    var stick = mine || nearBottom();
-
-    var div = document.createElement("div");
-    div.className = "msg" + (mine ? " mine" : "") + (pending ? " pending" : "");
-    var meta = document.createElement("div");
-    meta.className = "meta";
-    var nm = document.createElement("span");
-    nm.className = "nm";
-    nm.textContent = name;
-    var tm = document.createElement("span");
-    tm.textContent = hhmm(tsMs || Date.now());
-    meta.appendChild(nm);
+    var ts = Number(tsMs) || Date.now();
+    if (!pending && Date.now() - ts >= HOUR_MS) return null;   // older than 1 hour: hidden
+    var name = cleanName(body.name) || "Anon";
+    var mine = body.c === CID;
+    var div = el("div", "msg" + (mine ? " mine" : "") + (pending ? " pending" : ""));
+    var meta = el("div", "meta");
+    var tm = el("span", "", hhmm(ts));
+    meta.appendChild(el("span", "nm", name));
     meta.appendChild(tm);
-    var tx = document.createElement("div");
-    tx.className = "txt";
+    var tx = el("div", "txt");
     fillBody(tx, text, photo);
     div.appendChild(meta);
     div.appendChild(tx);
-
-    var rec = { ts: tsMs || Date.now(), el: div, timeEl: tm, rid: rid || "", bid: bid };
+    var stick = mine || nearBottom();
+    var rec = { ts: ts, el: div, timeEl: tm, rid: "", bid: bid, mine: mine, topic: "" };
     items.push(rec);
-    if (rid) byId.set(rid, rec);
-    if (bid) byBody.set(bid, rec);
     list.appendChild(div);
+    if (bid) byBody.set(bid, rec);
+    if (rid) confirmRecord(rec, rid, 0);
     updateEmpty();
     if (stick) scrollEnd();
     return rec;
   }
-
-  // remove anything older than 1 hour
+  // removes anything older than 1 hour; clears our own retained copy on the server (best effort)
   function prune() {
     var now = Date.now();
     items = items.filter(function (rec) {
       if (now - rec.ts < HOUR_MS) return true;
+      if (rec.mine && rec.topic && mq && mq.up) mq.publish(rec.topic, new Uint8Array(0), 1, true, 5000);
       rec.el.remove();
       if (rec.rid) byId.delete(rec.rid);
       if (rec.bid) byBody.delete(rec.bid);
@@ -654,109 +951,58 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
   setInterval(prune, PRUNE_MS);
   document.addEventListener("visibilitychange", function () { if (!document.hidden) prune(); });
 
-  // one relay event (from history or live feed)
-  function handleEvent(ev) {
-    if (!ev || ev.event !== "message" || typeof ev.message !== "string" || !ev.id) return;
-    var body;
-    try { body = JSON.parse(ev.message); } catch (x) { return; }
-    ingest(ev.id, Number(ev.time) * 1000, body, false);
+  // ---- sending: back to back, no wait; long texts are split in order ----
+  var lastSend = { text: "", at: 0 };
+  var sendChain = Promise.resolve();
+  function splitParts(text, backup) {
+    var out = [], cur2 = "", chars = 0, bytes = 0;
+    Array.from(text).forEach(function (ch) {
+      var b = backup ? utf8Len(JSON.stringify(ch).slice(1, -1)) : 0;
+      if (chars >= PART_CHARS || (backup && bytes + b > BACKUP_PART_BYTES)) {
+        out.push(cur2);
+        cur2 = "";
+        chars = 0;
+        bytes = 0;
+      }
+      cur2 += ch;
+      chars += 1;
+      bytes += b;
+    });
+    out.push(cur2);
+    return out;
   }
-  function handleLine(line) {
-    var ev;
-    try { ev = JSON.parse(line); } catch (x) { return; }
-    handleEvent(ev);
-  }
-
-  // ---- history (last hour), loaded with ?poll=1&since=1h ----
-  function loadHistory() {
-    return relayText("GET", HISTORY_URL).then(function (text) {
-      String(text).split("\n").forEach(function (line) {
-        if (line.trim()) handleLine(line);
-      });
+  function sendPart(rec, body) {
+    var json = JSON.stringify(body);
+    var topic = PREFIX + "/chat/" + body.ts + "-" + CID;
+    var first = (mq && mq.up) ? mq.publish(topic, enc.encode(json), 1, true, MQ_PUB_MS) : Promise.resolve(false);
+    return first.then(function (ok) {
+      if (ok) return { rid: topic };
+      return ntfyChat(body);
+    }).then(function (r) {
+      confirmRecord(rec, r.rid, body.ts);
+    }, function () {
+      rec.el.classList.add("failed");
+      showToast("Not sent. Check the connection and try again.");
     });
   }
-
-  // ---- fallback: poll history every 3 s while the live feed is down ----
-  var pollTimer = null;
-  var pollBusy = false;
-  var lastPollErr = "";
-  function pollOnce() {
-    if (pollBusy) return;
-    pollBusy = true;
-    loadHistory().then(function () {
-      lastPollErr = "";
-      if (pollTimer) setStatus("Checking every 3 s | showing last 1 hour");
-    }).catch(function (err) {
-      var msg = "Check failed: " + describe(err);
-      if (msg !== lastPollErr) { lastPollErr = msg; logLine(msg); }
-      if (pollTimer) setStatus("Live feed lost. Retrying every 3 s");
-    }).then(function () { pollBusy = false; });
-  }
-  function startPolling() {
-    if (!pollTimer) pollTimer = setInterval(pollOnce, POLL_MS);
-    pollOnce();
-  }
-  function stopPolling() {
-    if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
-  }
-
-  // ---- live feed (SSE). On error it falls back to polling and tries SSE again later ----
-  var es = null;
-  var liveTimer = null;
-  function liveFailed() {
-    if (es) { es.close(); es = null; }
-    setStatus("Live feed lost. Retrying every 3 s");
-    startPolling();
-    clearTimeout(liveTimer);
-    liveTimer = setTimeout(connectLive, LIVE_RETRY_MS);
-  }
-  function connectLive() {
-    clearTimeout(liveTimer);
-    if (es) { es.close(); es = null; }
-    setStatus("Connecting...");
-    try {
-      es = new EventSource(LIVE_URL);
-    } catch (x) {
-      liveFailed();
-      return;
-    }
-    es.onopen = function () { stopPolling(); setStatus("Online | showing last 1 hour"); };
-    es.onmessage = function (e) { handleLine(e.data); };
-    es.onerror = function () { liveFailed(); };
-  }
-
-  // ---- sending ----
-  function updCounter() { counter.textContent = inp.value.length + "/" + MAX_CHARS; }
-  inp.addEventListener("input", function () {
-    if (inp.value.length > MAX_CHARS) inp.value = inp.value.slice(0, MAX_CHARS);
-    updCounter();
-  });
-
-  // The cooldown only blocks sending and greys the labels. The text box is never
-  // disabled or blurred, so the keyboard stays open between messages.
-  var cooling = false;
-  var cdTick = null;
-  function startCooldown() {
-    cooling = true;
-    var until = Date.now() + COOLDOWN_MS;
-    sendBtn.classList.add("cool");
-    photoBtn.classList.add("cool");
-    sendBtn.setAttribute("aria-disabled", "true");
-    sendBtn.textContent = "Wait 2s";
-    clearInterval(cdTick);
-    cdTick = setInterval(function () {
-      var left = until - Date.now();
-      if (left <= 0) {
-        clearInterval(cdTick);
-        cooling = false;
-        sendBtn.classList.remove("cool");
-        photoBtn.classList.remove("cool");
-        sendBtn.removeAttribute("aria-disabled");
-        sendBtn.textContent = "Send";
-      } else {
-        sendBtn.textContent = "Wait " + Math.ceil(left / 1000) + "s";
-      }
-    }, 200);
+  function sendText() {
+    if (!myName) { openNameScreen(); return; }
+    var text = inp.value.trim();
+    if (!text) return;
+    var now = Date.now();
+    if (text === lastSend.text && now - lastSend.at < DUP_MS) { inp.value = ""; return; }
+    lastSend = { text: text, at: now };
+    inp.value = "";
+    inp.focus();
+    var parts = splitParts(text, !(mq && mq.up));
+    var base = Date.now();
+    parts.forEach(function (part, i) {
+      var body = { name: myName, text: part, id: randomId(), ts: base + i, c: CID };
+      var rec = ingest("", body.ts, body, true);
+      if (!rec) return;
+      sendChain = sendChain.then(function () { return sendPart(rec, body); });
+    });
+    scrollEnd();
   }
   // Pressing Send or Photo must not move focus away from the text box (that closes the keyboard).
   function keepFocus(e) { e.preventDefault(); }
@@ -764,65 +1010,12 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
   sendBtn.addEventListener("mousedown", keepFocus);
   photoBtn.addEventListener("pointerdown", keepFocus);
   photoBtn.addEventListener("mousedown", keepFocus);
-  sendBtn.addEventListener("click", function () {
-    send();
-    inp.focus();
-  });
+  sendBtn.addEventListener("click", function () { sendText(); inp.focus(); });
   inp.addEventListener("focus", function () { setTimeout(scrollEnd, 300); });
+  form.addEventListener("submit", function (e) { e.preventDefault(); sendText(); });
 
-  function postMessage(payload) {
-    return relayText("POST", RELAY, payload).then(function (t) {
-      var j;
-      try { j = JSON.parse(t); } catch (x) { throw new Error("bad reply from relay"); }
-      if (!j || !j.id) throw new Error("reply had no message id");
-      return j;
-    });
-  }
-
-  function dropRecord(rec) {
-    if (rec.rid) return false; // the relay already has it
-    rec.el.remove();
-    items = items.filter(function (r) { return r !== rec; });
-    if (rec.bid) byBody.delete(rec.bid);
-    updateEmpty();
-    return true;
-  }
-
-  function failSend(rec, text, err) {
-    if (!dropRecord(rec)) return;
-    if (!inp.value) { inp.value = text; updCounter(); }
-    var msg = "Send failed: " + describe(err);
-    logLine(msg);
-    showToast(msg);
-  }
-
-  function send() {
-    if (cooling) return;
-    if (!myName) { openNameScreen(); return; }
-    var text = inp.value.trim().slice(0, MAX_CHARS);
-    if (!text) return;
-
-    var bid = randomId();
-    var body = { name: myName, text: text, ts: Date.now(), id: bid };
-    rememberMine(bid);
-    var rec = ingest("", Date.now(), body, true);
-    inp.value = "";
-    updCounter();
-    inp.focus();
-    scrollEnd();
-    startCooldown();
-    if (!rec) return;
-
-    postMessage(JSON.stringify(body)).then(function (j) {
-      confirmRecord(rec, j.id, Number(j.time) * 1000);
-    }).catch(function (err) {
-      failSend(rec, text, err);
-    });
-  }
-
-  // ---- photos: pick from the gallery, shrink in the page, upload, then post a chat message ----
+  // ---- photos: pick from the gallery, shrink in the page, then MQTT (retained) or the backup relay ----
   photoBtn.addEventListener("click", function () {
-    if (cooling) return;
     if (!myName) { openNameScreen(); return; }
     photoFile.click();
   });
@@ -831,7 +1024,6 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
     photoFile.value = "";
     if (f) sendPhoto(f);
   });
-
   function decodeImage(file) {
     if (window.createImageBitmap) {
       return createImageBitmap(file, { imageOrientation: "from-image" }).catch(function () {
@@ -871,17 +1063,18 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
       c.toBlob(function (b) { if (b) resolve(b); else reject(new Error("not a picture")); }, "image/jpeg", q);
     });
   }
-  // longest side about 1024 px, JPEG quality 0.7, smaller steps until about 250 KB
+  // about 110 KB; the smallest step that still fits is used if none reaches the target
   function prepPhoto(file) {
     return decodeImage(file).then(function (img) {
-      var steps = [[1024, 0.7], [1024, 0.6], [800, 0.6], [640, 0.5]];
+      var steps = [[1024, 0.7], [1024, 0.6], [800, 0.6], [640, 0.5], [480, 0.5], [400, 0.45]];
       function attempt(i) {
         return encodeJpeg(img.src, img.w, img.h, steps[i][0], steps[i][1]).then(function (blob) {
-          if (blob.size <= PHOTO_TARGET || i >= steps.length - 1) {
+          var last = i >= steps.length - 1;
+          if (blob.size <= PHOTO_TARGET || (last && blob.size <= PHOTO_MAX)) {
             if (img.src.close) img.src.close();
-            if (blob.size > PHOTO_MAX) throw new Error("too large");
             return blob;
           }
+          if (last) throw new Error("too large");
           return attempt(i + 1);
         });
       }
@@ -906,13 +1099,15 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
     if (url.indexOf(ATT_PREFIX) !== 0) throw new Error("no picture link");
     return url;
   }
+  // backup path only: the picture goes up as an attachment on the backup relay
   function uploadPhoto(blob) {
+    var target = "https://ntfy.sh/" + NT_PREFIX + "chat";
     if (native && typeof native.publishPhoto === "function") {
       return readBase64(blob).then(function (b64) {
-        return nativeRequest(function (id) { native.publishPhoto(RELAY, b64, id); }, PHOTO_TIMEOUT_MS);
+        return nativeRequest(function (id) { native.publishPhoto(target, b64, id); }, PHOTO_TIMEOUT_MS);
       }).then(photoUrlFrom);
     }
-    return fetch(RELAY, { method: "PUT", body: blob, headers: { "Filename": "photo.jpg" } }).then(function (r) {
+    return fetch(target, { method: "PUT", body: blob, headers: { "Filename": "photo.jpg" } }).then(function (r) {
       return r.text().then(function (t) {
         if (!r.ok) throw new Error(relayErrorText(r.status, t));
         return t;
@@ -921,50 +1116,55 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
       throw new Error("no reply: " + describe(e));
     }).then(photoUrlFrom);
   }
-  // short English reasons only; raw error text stays out of the page
   function photoReason(err) {
     var m = describe(err);
     if (/too large/.test(m)) return "the picture is too large";
     if (/not a picture/.test(m)) return "this file is not a picture";
-    if (/429/.test(m)) return "the relay is busy. Try again later";
-    if (/timed out/.test(m)) return "no reply from the relay";
+    if (/timed out/.test(m)) return "no reply from the server";
     return "connection problem";
   }
+  function dropRecord(rec) {
+    rec.el.remove();
+    items = items.filter(function (r) { return r !== rec; });
+    if (rec.bid) byBody.delete(rec.bid);
+    updateEmpty();
+  }
   function dropPhoto(rec, reason) {
-    if (!dropRecord(rec)) return;
+    dropRecord(rec);
     var msg = "Photo not sent: " + reason;
     logLine(msg);
     showToast(msg);
   }
-
   function sendPhoto(file) {
-    if (cooling) { showToast("Wait 2s"); return; }
     if (!myName) { openNameScreen(); return; }
-    startCooldown();
-    var bid = randomId();
-    rememberMine(bid);
-    var now = Date.now();
-    var rec = ingest("", now, { name: myName, text: "Sending photo...", ts: now, id: bid }, true);
+    var ts = Date.now();
+    var body = { name: myName, text: "", ts: ts, id: randomId(), c: CID };
+    var placeholder = Object.assign({}, body, { text: "Sending photo..." });
+    var rec = ingest("", ts, placeholder, true);
     scrollEnd();
     if (!rec) return;
     prepPhoto(file).then(function (blob) {
-      return uploadPhoto(blob);
-    }).then(function (url) {
-      fillBody(rec.el.querySelector(".txt"), "", url);
-      return postMessage(JSON.stringify({ name: myName, text: "", ts: Date.now(), id: bid, p: url })).then(function (j) {
-        confirmRecord(rec, j.id, Number(j.time) * 1000);
+      return readBase64(blob).then(function (b64) {
+        var topic = PREFIX + "/photo/" + ts + "-" + CID;
+        var img = "data:image/jpeg;base64," + b64;
+        var pb = Object.assign({}, body, { img: img });
+        var up = (mq && mq.up) ? mq.publish(topic, enc.encode(JSON.stringify(pb)), 1, true, MQ_PHOTO_MS) : Promise.resolve(false);
+        return up.then(function (ok) {
+          if (ok) return { url: img, rid: topic };
+          return uploadPhoto(blob).then(function (url) {
+            return ntfyChat(Object.assign({}, body, { p: url })).then(function (r) {
+              return { url: url, rid: r.rid };
+            });
+          });
+        });
       });
+    }).then(function (r) {
+      fillBody(rec.el.querySelector(".txt"), "", r.url);
+      confirmRecord(rec, r.rid, ts);
     }).catch(function (err) {
       dropPhoto(rec, photoReason(err));
     });
   }
-
-  // Enter / Go on the keyboard submits the form
-  form.addEventListener("submit", function (e) {
-    e.preventDefault();
-    if (cooling) { inp.focus(); return; }
-    send();
-  });
 
   // keep the newest message and the message box above the on-screen keyboard
   if (window.visualViewport) {
@@ -976,27 +1176,35 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
   }
 
   // ================= CALL GROUPS =================
-  var occ = {};            // group topic -> number of people present (from the last occupancy check)
   var listTimer = null;
-  var listBusy = false;
   var callState = null;    // the call being joined or joined now (one at a time)
   var audioCtx = null;
   var meterTimer = null;
-  var ALL_TOPICS = [];
-  GROUPS.call.concat(GROUPS.video).forEach(function (g) { ALL_TOPICS.push(g.topic); });
+  var ALL_TOPICS = ALL_KEYS;
   var nativeAudio = (window.NativeAudio && typeof window.NativeAudio.setCallMode === "function" &&
                      typeof window.NativeAudio.setSpeaker === "function") ? window.NativeAudio : null;
-
-  function roomUrl(topic) { return "https://ntfy.sh/" + topic; }
+  function setNativeCallMode(on) {
+    if (!nativeAudio) return;
+    try { nativeAudio.setCallMode(!!on); } catch (x) { /* ignore */ }
+  }
+  function setNativeSpeaker(on) {
+    if (!nativeAudio) return false;
+    try { nativeAudio.setSpeaker(!!on); return true; } catch (x) { return false; }
+  }
+  // ---- room lists: presence comes from the always-on room subscription (MQTT) or the backup poll ----
+  var presence = {};   // room key -> Map(id -> { when, name })
+  function countOf(key) {
+    var m = presence[key];
+    if (!m) return 0;
+    var now = Date.now(), n = 0;
+    m.forEach(function (p, id) { if (now - p.when < STALE_MS) n += 1; else m.delete(id); });
+    return n;
+  }
   function roomError(t) {
     roomErr.textContent = t;
     roomErr.classList.toggle("hidden", !t);
   }
-  function friendly(err) {
-    var m = describe(err);
-    if (/429/.test(m)) return "The relay is busy or the daily limit is reached. Try again later.";
-    return "Connection problem. Check the internet and try again.";
-  }
+  function friendly() { return "Connection problem. Check the internet and try again."; }
   function setGroupsStatus(t) { groupsStatus.textContent = t; }
 
   function openGroups(kind, from) {
@@ -1009,60 +1217,24 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
       b.type = "button";
       b.setAttribute("data-topic", g.topic);
       b.appendChild(el("span", "gt", g.title));
-      b.appendChild(el("span", "gc", "..."));
+      b.appendChild(el("span", "gc", "Checking..."));
       b.addEventListener("click", function () { joinRoom(kind, i, groupsFrom); });
       groupList.appendChild(b);
     });
-    setGroupsStatus("Checking...");
     renderOcc();
     show("groups");
   }
   function renderOcc() {
     var btns = groupList.children;
     for (var i = 0; i < btns.length; i++) {
-      var n = occ[btns[i].getAttribute("data-topic")];
-      var c = btns[i].querySelector(".gc");
-      var full = n !== undefined && n >= GROUP_MAX;
-      c.textContent = n === undefined ? "..." : (full ? "Full" : n + "/" + GROUP_MAX);
-      btns[i].disabled = full;
+      var n = countOf(btns[i].getAttribute("data-topic"));
+      btns[i].querySelector(".gc").textContent = n === 0 ? "Empty" : (n === 1 ? "1 person" : n + " people");
     }
   }
-
-  // one request for all 10 groups: presence heartbeats from the last 90 s
   function pollLists() {
-    if (listBusy || cur !== "groups") return;
-    listBusy = true;
-    relayText("GET", "https://ntfy.sh/" + ALL_TOPICS.join(",") + "/json?poll=1&since=" + LIST_SINCE).then(function (text) {
-      var evs = [];
-      String(text).split("\n").forEach(function (line) {
-        if (!line.trim()) return;
-        var ev;
-        try { ev = JSON.parse(line); } catch (x) { return; }
-        if (!ev || ev.event !== "message" || ALL_TOPICS.indexOf(ev.topic) < 0) return;
-        evs.push(ev);
-      });
-      evs.sort(function (a, b) { return (Number(a.time) || 0) - (Number(b.time) || 0); });
-      var present = {};
-      ALL_TOPICS.forEach(function (t) { present[t] = new Map(); });
-      evs.forEach(function (ev) {
-        var msg;
-        try { msg = JSON.parse(ev.message); } catch (x) { return; }
-        if (!msg || typeof msg.f !== "string") return;
-        if (msg.t === "hello") present[ev.topic].set(msg.f, Number(ev.time) * 1000);
-        else if (msg.t === "bye") present[ev.topic].delete(msg.f);
-      });
-      var now = Date.now();
-      occ = {};
-      ALL_TOPICS.forEach(function (t) {
-        var n = 0;
-        present[t].forEach(function (when) { if (now - when < STALE_MS) n += 1; });
-        occ[t] = n;
-      });
-      setGroupsStatus("Updated " + hhmm(now) + " | refreshes every 10 s");
-      if (cur === "groups") renderOcc();
-    }).catch(function (err) {
-      setGroupsStatus("Could not check: " + friendly(err));
-    }).then(function () { listBusy = false; });
+    if (cur !== "groups") return;
+    renderOcc();
+    setGroupsStatus(statusEl.textContent + " | counts update live");
   }
   function startListPolling() {
     if (!listTimer) listTimer = setInterval(pollLists, LIST_MS);
@@ -1072,16 +1244,23 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
     if (listTimer) { clearInterval(listTimer); listTimer = null; }
   }
 
-  // ---- publish to a group topic ----
-  function publishTo(topic, obj) {
-    return relayText("POST", roomUrl(topic), JSON.stringify(obj));
+  // ---- publish a room message: MQTT (not retained) when up, backup relay otherwise ----
+  function publishTo(key, obj) {
+    obj.w = Date.now();
+    var text = JSON.stringify(obj);
+    if (mq && mq.up) {
+      return mq.publish(PREFIX + "/room/" + key, enc.encode(text), 0, false).then(function (ok) {
+        if (!ok) throw new Error("not sent");
+      });
+    }
+    return relayText("POST", "https://ntfy.sh/" + NT_PREFIX + key, text).then(noop);
   }
   function sendHello(r) {
     publishTo(r.topic, { t: "hello", f: r.myId, n: r.myName, j: r.joinedAt }).catch(function (e) {
       roomError(friendly(e));
     });
   }
-  // SDP is split into chunks so each relay message stays under the size limit
+  // SDP is split into chunks so each message stays small (also under the backup relay's 4 KB limit)
   function sendSdp(r, to, kind, nonce, sdp) {
     var parts = [];
     for (var p = 0; p < sdp.length; p += SIG_CHUNK) parts.push(sdp.slice(p, p + SIG_CHUNK));
@@ -1095,7 +1274,166 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
     return chain;
   }
 
-  // ---- members ----
+  // every room message (MQTT or backup) comes through here; presence is kept for all rooms
+  function roomIn(key, text, whenMs) {
+    if (!text || typeof text !== "string") return;
+    var msg;
+    try { msg = JSON.parse(text); } catch (x) { return; }
+    if (!msg || typeof msg.f !== "string") return;
+    var when = Number(msg.w) || whenMs || Date.now();
+    if (Date.now() - when > STALE_MS) return;          // old replay
+    if (msg.t === "hello" || msg.t === "bye") {
+      if (!presence[key]) presence[key] = new Map();
+      if (msg.t === "hello") presence[key].set(msg.f, { when: Date.now(), name: cleanName(msg.n) });
+      else presence[key].delete(msg.f);
+    }
+    var r = callState;
+    if (!r || r.leaving || r.topic !== key || msg.f === r.myId) return;
+    if (r.seen.has(text)) return;
+    r.seen.add(text);
+    if (r.seen.size > 400) r.seen.delete(r.seen.values().next().value);
+    if (msg.t === "hello") {
+      if (typeof msg.j !== "number") return;
+      var name = cleanName(msg.n) || "Guest";
+      var m = r.members.get(msg.f);
+      if (!m) m = ensureMember(r, msg.f, name, msg.j);
+      m.name = name;
+      m.joinedAt = msg.j;
+      m.lastSeen = Date.now();
+      renderRoom(r);
+      evaluate(r);
+    } else if (msg.t === "bye") {
+      removeMember(r, msg.f);
+      evaluate(r);
+    } else if (msg.t === "sig") {
+      if (msg.to !== r.myId || Date.now() - when > SIG_MAX_AGE_MS) return;
+      if (msg.k === "r") {
+        var rq = r.members.get(msg.f);
+        if (rq && r.myId < rq.id && Date.now() - rq.lastOffer > REQ_GUARD_MS && !rq.failTimer) startOffer(r, rq);
+        return;
+      }
+      handleSig(r, msg, when);
+    }
+  }
+
+  // ---- join, leave, status ----
+  function joinRoom(kind, idx, from) {
+    if (callState) { showToast("You are already in a call."); return; }
+    var g = GROUPS[kind][idx];
+    if (!g) return;
+    setGroupsStatus("Allow the microphone" + (kind === "video" ? " and camera" : "") + " to join.");
+    getMedia(kind).then(function (got) {
+      if (callState) { got.stream.getTracks().forEach(function (t) { t.stop(); }); return; }
+      startRoom(kind, idx, got.stream, got.noCamera, from);
+    }).catch(function () {
+      setGroupsStatus("Could not start the call.");
+      showToast(MEDIA_ERR);
+    });
+  }
+
+  function startRoom(kind, idx, stream, noCamera, from) {
+    var g = GROUPS[kind][idx];
+    var now = Date.now();
+    var r = {
+      kind: kind, title: g.title, topic: g.topic,
+      myId: randomId(), myName: myName || "Guest", joinedAt: now, joinedMs: now,
+      localStream: stream, noCamera: !!noCamera, members: new Map(), seen: new Set(),
+      helloTimer: null, tickTimer: null, routeTimer: null,
+      leaving: false, camOn: true, muted: false, speaker: true, facing: "user", flipping: false,
+      from: from === "chat" ? "chat" : "home", activeId: ""
+    };
+    callState = r;
+    r.me = newMember(r.myId, r.myName, now, true);
+    r.me.stream = stream;
+    buildMemberEl(r, r.me);
+    if (r.me.videoEl) {
+      r.me.videoEl.srcObject = stream;
+      playOne(r.me.videoEl);
+    }
+    roomTitle.textContent = r.title;
+    roomStatus.textContent = "Connecting...";
+    roomError("");
+    if (noCamera && kind === "video") showToast("Camera not available. Joined with voice only.");
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.resume) audioCtx.resume();
+    } catch (x) { audioCtx = null; }
+    // earbuds connected: audio goes to them; otherwise loudspeaker on by default
+    var headset = headsetOn();
+    r.speaker = !headset;
+    setNativeCallMode(true);
+    setNativeSpeaker(!headset);
+    floatMode = "small";
+    floatMoved = false;
+    show(r.from === "chat" ? "chat" : "room");
+    renderRoom(r);
+    updateControls();
+    sendHello(r);
+    r.helloTimer = setInterval(function () { sendHello(r); }, HELLO_MS);
+    r.tickTimer = setInterval(function () { tick(r); }, TICK_MS);
+    r.routeTimer = setInterval(updateControls, 1500);
+    evaluate(r);
+    updateDebug(r);
+    if (!meterTimer) meterTimer = setInterval(meter, 200);
+  }
+
+  function updateDebug(r) {
+    if (callState !== r || !r) return;
+    var parts = remotesOf(r).slice(0, 2).map(function (m) {
+      var ice = m.pc ? m.pc.iceConnectionState : "no link";
+      return m.name + ": " + ice + ", audio " + (hasAudio(m) ? "yes" : "no") + ", video " + (hasVideo(m) ? "yes" : "no");
+    });
+    var link = (mq && mq.up) || backupOn ? "Live" : "Reconnecting";
+    roomStatus.textContent = link + (parts.length ? " | " + parts.join("; ") : " | Waiting for others") +
+      (r.noCamera ? " | no camera" : "");
+  }
+  function updateControls() {
+    var r = callState;
+    var vid = !!r && r.kind === "video";
+    roomEl.classList.toggle("is-video", vid);
+    floatEl.classList.toggle("is-video", vid);
+    if (!r) return;
+    r.speaker = speakerOn(r);
+    document.querySelectorAll("[data-act]").forEach(function (b) {
+      var act = b.getAttribute("data-act");
+      if (act === "mute") b.textContent = r.muted ? "Unmute" : "Mute";
+      else if (act === "speaker") b.textContent = speakerLabel(r);
+      else if (act === "cam") { b.textContent = r.camOn ? "Camera off" : "Camera on"; b.disabled = !!r.noCamera; }
+      else if (act === "flip") b.disabled = !!r.noCamera || r.flipping;
+    });
+  }
+  function toggleSpeaker(r) {
+    var want = !speakerOn(r);
+    r.speaker = want;
+    if (!setNativeSpeaker(want) && nativeAudio) showToast("Speaker switch is not available here.");
+    updateControls();
+  }
+  function leaveRoom(r, reason) {
+    if (!r || r.leaving) return;
+    r.leaving = true;
+    publishTo(r.topic, { t: "bye", f: r.myId }).catch(noop); // others drop us after a short wait if this fails
+    clearInterval(r.helloTimer);
+    clearInterval(r.tickTimer);
+    clearInterval(r.routeTimer);
+    allMembers(r).forEach(function (m) { if (!m.isMe) clearTimeout(m.failTimer); closePc(m); });
+    r.members.forEach(function (m) {
+      if (m.audioEl) { m.audioEl.srcObject = null; m.audioEl.remove(); }
+      if (m.el) m.el.remove();
+    });
+    if (r.me.el) r.me.el.remove();
+    r.members.clear();
+    r.localStream.getTracks().forEach(function (t) { t.stop(); });
+    roomList.textContent = "";
+    callHolder.textContent = "";
+    roomError("");
+    callState = null;
+    setNativeCallMode(false);
+    floatMode = "small";
+    floatMoved = false;
+    show(cur === "room" ? "groups" : cur);
+    if (reason) showToast(reason);
+  }
+
   function newMember(id, name, joinedAt, isMe) {
     return { id: id, name: name, joinedAt: joinedAt, lastSeen: Date.now(), isMe: !!isMe,
              pc: null, stream: null, nonce: "", lastOffer: 0, parts: {}, status: "",
@@ -1180,7 +1518,7 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
   }
   function renderRoom(r) {
     allMembers(r).forEach(function (m) { refreshMember(r, m); });
-    roomSub.textContent = allMembers(r).length + "/" + GROUP_MAX + " in this group";
+    roomSub.textContent = allMembers(r).length + " in this group";
     layoutCall();
     updateDebug(r);
   }
@@ -1209,7 +1547,6 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
     renderRoom(r);
     return m;
   }
-
   // ---- WebRTC: one connection per pair, the lower id always offers ----
   function makePc(r, m) {
     closePc(m);
@@ -1340,26 +1677,21 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
     else if (msg.k === "a") handleAnswer(r, m, msg.x, sdp);
   }
 
-  // decides who is in the group, who connects, and whether this phone is full
+  // who connects to whom: no member limit, only a silent safety valve (SAFETY_CAP, never shown)
   function evaluate(r) {
     if (r.leaving) return;
     var now = Date.now();
     var all = allMembers(r).sort(byJoin);
-    var top = all.slice(0, GROUP_MAX);
-    if (top.indexOf(r.me) < 0) {
-      leaveRoom(r, "This group is full. Pick another group.");
-      return;
-    }
+    var top = all.slice(0, SAFETY_CAP);
     all.forEach(function (m) {
       if (m.isMe) return;
-      if (top.indexOf(m) < 0) { removeMember(r, m.id); return; } // over the cap: not shown, no connection
+      if (top.indexOf(m) < 0) { removeMember(r, m.id); return; }
       // the lower id offers; a pair that is not connected yet gets a fresh offer after a short wait
       if (r.myId < m.id && now - m.lastOffer > OFFER_RETRY_MS && (!m.pc || m.pc.connectionState !== "connected") && !m.failTimer) {
         startOffer(r, m);
       }
     });
   }
-
   function tick(r) {
     if (r.leaving) return;
     var now = Date.now();
@@ -1369,96 +1701,6 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
     evaluate(r);
   }
 
-  // ---- live link to the group (SSE), with a slower poll as fallback ----
-  function onRoomEvent(r, ev) {
-    if (r.leaving || !ev || ev.event !== "message" || ev.topic !== r.topic || typeof ev.message !== "string") return;
-    if (!ev.id || r.seen.has(ev.id)) return;
-    r.seen.add(ev.id);
-    if (r.seen.size > 400) r.seen.delete(r.seen.values().next().value);
-    r.lastId = ev.id;
-    var msg;
-    try { msg = JSON.parse(ev.message); } catch (x) { return; }
-    if (!msg || typeof msg.f !== "string" || msg.f === r.myId) return;
-    var when = (Number(ev.time) * 1000) || Date.now();
-    if (msg.t === "hello") {
-      if (Date.now() - when > STALE_MS) return; // old replay
-      if (typeof msg.j !== "number") return;
-      var name = cleanName(msg.n) || "Guest";
-      var m = r.members.get(msg.f);
-      if (!m) m = ensureMember(r, msg.f, name, msg.j);
-      m.name = name;
-      m.joinedAt = msg.j;
-      m.lastSeen = Date.now();
-      renderRoom(r);
-      evaluate(r);
-    } else if (msg.t === "bye") {
-      removeMember(r, msg.f);
-      evaluate(r);
-    } else if (msg.t === "sig") {
-      if (msg.to !== r.myId || Date.now() - when > SIG_MAX_AGE_MS) return;
-      if (msg.k === "r") {
-        var rq = r.members.get(msg.f);
-        if (rq && r.myId < rq.id && Date.now() - rq.lastOffer > REQ_GUARD_MS && !rq.failTimer) startOffer(r, rq);
-        return;
-      }
-      handleSig(r, msg, when);
-    }
-  }
-  function connectRoomSse(r) {
-    if (r.leaving) return;
-    clearTimeout(r.retryTimer);
-    var url = roomUrl(r.topic) + "/sse?since=" + (r.lastId || ROOM_SINCE);
-    var src;
-    try { src = new EventSource(url); } catch (x) { roomLinkLost(r); return; }
-    r.sse = src;
-    src.onopen = function () {
-      if (r.sse !== src) return;
-      stopRoomPoll(r);
-      updateDebug(r);
-    };
-    src.onmessage = function (e) {
-      var ev;
-      try { ev = JSON.parse(e.data); } catch (x) { return; }
-      onRoomEvent(r, ev);
-    };
-    src.onerror = function () {
-      if (r.sse !== src) return;
-      src.close();
-      r.sse = null;
-      roomLinkLost(r);
-    };
-  }
-  function roomLinkLost(r) {
-    if (r.leaving) return;
-    updateDebug(r);
-    startRoomPoll(r);
-    clearTimeout(r.retryTimer);
-    r.retryTimer = setTimeout(function () { connectRoomSse(r); }, ROOM_RETRY_MS);
-  }
-  function startRoomPoll(r) {
-    if (r.pollTimer) return;
-    r.pollTimer = setInterval(function () { pollRoom(r); }, ROOM_POLL_MS);
-    pollRoom(r);
-  }
-  function stopRoomPoll(r) {
-    if (r.pollTimer) { clearInterval(r.pollTimer); r.pollTimer = null; }
-  }
-  function pollRoom(r) {
-    if (r.polling || r.leaving) return;
-    r.polling = true;
-    relayText("GET", roomUrl(r.topic) + "/json?poll=1&since=" + (r.lastId || ROOM_SINCE)).then(function (text) {
-      String(text).split("\n").forEach(function (line) {
-        if (!line.trim()) return;
-        var ev;
-        try { ev = JSON.parse(line); } catch (x) { return; }
-        onRoomEvent(r, ev);
-      });
-    }).catch(function (err) {
-      roomError(friendly(err));
-    }).then(function () { r.polling = false; });
-  }
-
-  // ---- microphone and camera ----
   function getMedia(kind) {
     var md = navigator.mediaDevices;
     if (!md || !md.getUserMedia) return Promise.reject(new Error("no media access"));
@@ -1474,72 +1716,6 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
         });
       });
   }
-  function setNativeCallMode(on) {
-    if (!nativeAudio) return;
-    try { nativeAudio.setCallMode(!!on); } catch (x) { /* ignore */ }
-  }
-  function setNativeSpeaker(on) {
-    if (!nativeAudio) return false;
-    try { nativeAudio.setSpeaker(!!on); return true; } catch (x) { return false; }
-  }
-
-  function joinRoom(kind, idx, from) {
-    if (callState) { showToast("You are already in a call."); return; }
-    var g = GROUPS[kind][idx];
-    if (!g) return;
-    if (occ[g.topic] >= GROUP_MAX) { showToast("This group is full."); return; }
-    setGroupsStatus("Allow the microphone" + (kind === "video" ? " and camera" : "") + " to join.");
-    getMedia(kind).then(function (got) {
-      if (callState) { got.stream.getTracks().forEach(function (t) { t.stop(); }); return; }
-      startRoom(kind, idx, got.stream, got.noCamera, from);
-    }).catch(function () {
-      setGroupsStatus("Could not start the call.");
-      showToast(MEDIA_ERR);
-    });
-  }
-
-  function startRoom(kind, idx, stream, noCamera, from) {
-    var g = GROUPS[kind][idx];
-    var now = Date.now();
-    var r = {
-      kind: kind, title: g.title, topic: g.topic,
-      myId: randomId(), myName: myName || "Guest", joinedAt: now, joinedMs: now,
-      localStream: stream, noCamera: !!noCamera, members: new Map(), seen: new Set(), lastId: "",
-      sse: null, pollTimer: null, polling: false, retryTimer: null, helloTimer: null, tickTimer: null,
-      leaving: false, camOn: true, muted: false, speaker: true, facing: "user", flipping: false,
-      from: from === "chat" ? "chat" : "home", activeId: ""
-    };
-    callState = r;
-    r.me = newMember(r.myId, r.myName, now, true);
-    r.me.stream = stream;
-    buildMemberEl(r, r.me);
-    if (r.me.videoEl) {
-      r.me.videoEl.srcObject = stream;
-      playOne(r.me.videoEl);
-    }
-    roomTitle.textContent = r.title;
-    roomStatus.textContent = "Connecting...";
-    roomError("");
-    if (noCamera && kind === "video") showToast("Camera not available. Joined with voice only.");
-    try {
-      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
-      if (audioCtx.resume) audioCtx.resume();
-    } catch (x) { audioCtx = null; }
-    setNativeCallMode(true);
-    setNativeSpeaker(true);   // speaker is on by default
-    floatMode = "small";
-    floatMoved = false;
-    show(r.from === "chat" ? "chat" : "room");
-    renderRoom(r);
-    updateControls();
-    sendHello(r);
-    r.helloTimer = setInterval(function () { sendHello(r); }, HELLO_MS);
-    r.tickTimer = setInterval(function () { tick(r); }, TICK_MS);
-    connectRoomSse(r);
-    evaluate(r);
-    if (!meterTimer) meterTimer = setInterval(meter, 200);
-  }
-
   // speaking indicator from the sound level of each person
   function ensureAnalyser(m) {
     if (!audioCtx || !m.stream) return;
@@ -1684,40 +1860,9 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
     }
     updateStrip();
   }
-  function updateDebug(r) {
-    if (callState !== r || !r) return;
-    var parts = remotesOf(r).slice(0, 2).map(function (m) {
-      var ice = m.pc ? m.pc.iceConnectionState : "no link";
-      return m.name + ": " + ice + ", audio " + (hasAudio(m) ? "yes" : "no") + ", video " + (hasVideo(m) ? "yes" : "no");
-    });
-    var link = r.sse ? "Live" : "Reconnecting";
-    roomStatus.textContent = link + (parts.length ? " | " + parts.join("; ") : " | Waiting for others") +
-      (r.noCamera ? " | no camera" : "");
-  }
-  function updateControls() {
-    var r = callState;
-    var vid = !!r && r.kind === "video";
-    roomEl.classList.toggle("is-video", vid);
-    floatEl.classList.toggle("is-video", vid);
-    if (!r) return;
-    document.querySelectorAll("[data-act]").forEach(function (b) {
-      var act = b.getAttribute("data-act");
-      if (act === "mute") b.textContent = r.muted ? "Unmute" : "Mute";
-      else if (act === "speaker") b.textContent = r.speaker ? "Speaker: ON" : "Speaker: OFF";
-      else if (act === "cam") { b.textContent = r.camOn ? "Camera off" : "Camera on"; b.disabled = !!r.noCamera; }
-      else if (act === "flip") b.disabled = !!r.noCamera || r.flipping;
-    });
-  }
-
-  // ---- controls (room, chat bar and floating window share them) ----
   function toggleMute(r) {
     r.muted = !r.muted;
     r.localStream.getAudioTracks().forEach(function (t) { t.enabled = !r.muted; });
-    updateControls();
-  }
-  function toggleSpeaker(r) {
-    r.speaker = !r.speaker;
-    if (!setNativeSpeaker(r.speaker)) showToast("Speaker switch is not available here.");
     updateControls();
   }
   function toggleCam(r) {
@@ -1799,41 +1944,20 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
   floatStage.addEventListener("pointerup", endDrag);
   floatStage.addEventListener("pointercancel", endDrag);
 
-  function leaveRoom(r, reason) {
-    if (!r || r.leaving) return;
-    r.leaving = true;
-    publishTo(r.topic, { t: "bye", f: r.myId }).catch(noop); // the others drop us after a short wait if this fails
-    clearInterval(r.helloTimer);
-    clearInterval(r.tickTimer);
-    clearTimeout(r.retryTimer);
-    stopRoomPoll(r);
-    if (r.sse) { r.sse.close(); r.sse = null; }
-    allMembers(r).forEach(function (m) { if (!m.isMe) clearTimeout(m.failTimer); closePc(m); });
-    r.members.forEach(function (m) {
-      if (m.audioEl) { m.audioEl.srcObject = null; m.audioEl.remove(); }
-      if (m.el) m.el.remove();
-    });
-    if (r.me.el) r.me.el.remove();
-    r.members.clear();
-    r.localStream.getTracks().forEach(function (t) { t.stop(); });
-    roomList.textContent = "";
-    callHolder.textContent = "";
-    roomError("");
-    callState = null;
-    setNativeCallMode(false);
-    floatMode = "small";
-    floatMoved = false;
-    show(cur === "room" ? "groups" : cur);
-    if (reason) showToast(reason);
-  }
 
-  // ---------- start ----------
+  // ---- start ----
+  myName = myNameSaved;
   nameInput.value = myNameSaved;
-  updCounter();
+  syncName();
   updateEmpty();
+  updateHomeName();
+  updateNotifyBtn();
+  if (myNameSaved) configureNotify(myNameSaved);
   openNameScreen();
-  loadHistory().catch(function (err) { logLine("History load failed: " + describe(err)); });
-  connectLive();
+  // MQTT first; the backup relay starts by itself if no broker is up after BACKUP_AFTER_MS
+  armBackup();
+  mqDial(0, false);
+  updateStatus();
 })();
 </script>
 </body>
