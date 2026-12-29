@@ -3,7 +3,8 @@
 A simple anonymous group chat for Android. No login, no password: type a name and join the shared room.
 
 - Messages from the last hour are shown; older ones are hidden automatically.
-- Messages can be up to 1000 characters.
+- Messages can be up to 50 characters.
+- After you send, the Send button waits 2 seconds before it can be used again.
 - Anyone with the app can read and write the same room.
 
 ## Download

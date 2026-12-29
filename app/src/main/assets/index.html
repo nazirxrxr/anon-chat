@@ -1,61 +1,74 @@
 <!DOCTYPE html>
-<html lang="hi">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Anon Chat</title>
+<link rel="icon" type="image/jpeg" href="data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCABAAEADASIAAhEBAxEB/8QAGwAAAgIDAQAAAAAAAAAAAAAABQYBBAIDBwD/xAAsEAACAQQCAAUDAwUAAAAAAAABAgMABAUREiEGEzFBUSJhcQcygRQVQlLB/8QAGQEAAwEBAQAAAAAAAAAAAAAAAQIDAAQF/8QAHxEAAwACAgIDAAAAAAAAAAAAAAECAxESITGBQVFx/9oADAMBAAIRAxEAPwBlwrpFb+o1RNbpPmkDDZRrq3tFDKs029ov+ABPdHcfBLPeSQzTMgQbJXW9/wA/O6jct037PfzY7yVV+/TGhJFYdGsgRQ2KwVT1eSk/gVcjtip7mc/kCpnIiyF3UFa8qlR67rGRyF9BulYxhIOqpyjo1N1dvGpIVD+aVc/4ku7W2D2sFu8xbWnYhQN67Oxx+QfT26rTDt6RbHiu98VvQmYi4ktclGLYfUBx9N06RrkZmMiqvmMoUsT7D0FIsEv9JctN0N/O/mjkfiSWAx80uCrjasSI1IHx0TRe99E+OltsNTDO2w5Dgdf6t3W/H5rIKwW73r71WsM9Fd+YHaaPiePNiHj37DeuqIogn1tRvfdBto0ymuhhsMgs699b9BW2e4jRTyYUPtbZoo+Sj2oFnrmXiY0Ygkdn4pHQVG+i3kcxZrzV5lGvXdJni3JQLhLiSCRZg5Cqg7BJ9z9h/wBqJMA9wDLNLIqH3IOqWvEmKOPs3eG682M9FaritS9jTkvDya+mjomExkd2rqygqOtarbf+FI5FVWU8EO1CnWv4oh4P+qElvUjdNioSo6FKmUcfAk4/FG0tJbWIDhKdttORNMGIx62lisPbFTsFh2B8UYSAH10B9q1yusYIFZvZNQl4JiAWN116ik/OwS8pmt1Bm0SpK8gPvr3ppjn2Dqhd8m5w2uidGkGUHL0OUusgiZK8nigU7kPmcevga96WfEL3HCRXdnh56R3/AHMB812i5xNuzF+OjSV+oGJT+1iWIdwuGb7qejTq+9E7wtS2mdGwWEnxsSrJNG5A0SoNHolZV0SKkNupLaFZJIu2zGYkKdEUKnjkLMfMXVWrqbQNDXnLA6oMCN1mBGCHPL8VldRiQbXqq9qxZu6I+XtaA/6C5H0OBB/NCsziJMjYzQLIiiReP1A0ZuU7qI/290NG8rR//9k=">
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
-html,body{height:100%;overflow:hidden;background:#0b141a;color:#e9edef;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",sans-serif}
+html,body{height:100%;overflow:hidden;background:#000;color:#fff;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",sans-serif}
 body{height:100vh;height:100dvh;display:flex;flex-direction:column}
 .hidden{display:none !important}
-#name-screen{position:fixed;inset:0;z-index:10;background:#111b21;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px}
+#name-screen{position:fixed;inset:0;z-index:10;background:#000;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px}
 #name-screen h1{font-size:26px;margin-bottom:8px}
-#name-screen p{font-size:15px;color:#8696a0;text-align:center;margin-bottom:24px;line-height:1.4}
-#name-input{width:100%;max-width:320px;padding:14px 16px;font-size:17px;border:1px solid #2a3942;border-radius:10px;background:#202c33;color:#e9edef;outline:none}
-#name-input:focus{border-color:#00a884}
-#name-go{margin-top:16px;width:100%;max-width:320px;padding:14px;font-size:17px;font-weight:600;border:0;border-radius:10px;background:#00a884;color:#fff}
-#name-go:disabled{opacity:.5}
-.note{margin-top:20px;font-size:13px;color:#8696a0;text-align:center;max-width:320px;line-height:1.4}
-header{flex:0 0 auto;padding:12px 16px;padding-top:max(12px, env(safe-area-inset-top));background:#202c33;display:flex;flex-direction:column}
-header .title{font-size:18px;font-weight:600}
-header .sub{font-size:12px;color:#8696a0;margin-top:2px}
-#list{flex:1 1 auto;overflow-y:auto;padding:12px 10px;display:flex;flex-direction:column;gap:6px;background:#0b141a;-webkit-overflow-scrolling:touch}
-.msg{max-width:82%;padding:7px 10px 5px;border-radius:10px;background:#202c33;word-wrap:break-word;overflow-wrap:anywhere}
-.msg.mine{align-self:flex-end;background:#005c4b}
-.msg.other{align-self:flex-start}
-.meta{display:flex;gap:8px;align-items:baseline;font-size:12px;color:#8696a0;margin-bottom:2px}
+#name-screen p{font-size:15px;color:#aaa;text-align:center;margin-bottom:24px;line-height:1.4}
+#name-input{width:100%;max-width:320px;padding:14px 16px;font-size:17px;border:1px solid #333;border-radius:10px;background:#111;color:#fff;outline:none}
+#name-input:focus{border-color:#fff}
+#name-go{margin-top:16px;width:100%;max-width:320px;padding:14px;font-size:17px;font-weight:700;border:0;border-radius:10px;background:#fff;color:#000}
+#name-go:disabled{opacity:.4}
+.note{margin-top:20px;font-size:13px;color:#888;text-align:center;max-width:320px;line-height:1.4}
+header{flex:0 0 auto;padding:10px 14px;padding-top:max(10px, env(safe-area-inset-top));background:#000;border-bottom:1px solid #222;display:flex;align-items:center;justify-content:space-between;gap:10px}
+header .hd{min-width:0}
+header .title{font-size:18px;font-weight:700}
+header .sub{font-size:12px;color:#888;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#name-change{flex:0 0 auto;padding:8px 12px;font-size:13px;border:1px solid #444;border-radius:16px;background:#000;color:#fff}
+#list{flex:1 1 auto;overflow-y:auto;padding:12px 12px;display:flex;flex-direction:column;gap:8px;background:#000;-webkit-overflow-scrolling:touch}
+.msg{max-width:80%;padding:6px 10px 7px;border-radius:12px;background:#fff;color:#000;word-wrap:break-word;overflow-wrap:anywhere;align-self:flex-start}
+.msg.mine{align-self:flex-end}
+.msg.pending{opacity:.6}
+.meta{display:flex;gap:8px;align-items:baseline;font-size:11px;color:#000;margin-bottom:2px}
 .msg.mine .meta{justify-content:flex-end}
-.nm{font-weight:600;color:#53bdeb;max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.msg.mine .nm{color:#d1f4cc}
-.txt{font-size:16px;line-height:1.35;white-space:pre-wrap}
-#empty{margin:auto;color:#8696a0;font-size:14px;text-align:center;padding:20px}
-form{flex:0 0 auto;display:flex;align-items:flex-end;gap:8px;padding:8px 10px;padding-bottom:max(8px, env(safe-area-inset-bottom));background:#202c33}
-#inp{flex:1 1 auto;resize:none;max-height:120px;padding:10px 12px;font-size:16px;font-family:inherit;border:0;border-radius:18px;background:#2a3942;color:#e9edef;outline:none}
-#send{flex:0 0 auto;width:46px;height:46px;border:0;border-radius:50%;background:#00a884;color:#fff;font-size:20px}
-#send:disabled{opacity:.5}
-#toast{position:fixed;left:50%;bottom:80px;transform:translateX(-50%);background:#333;color:#fff;padding:10px 14px;border-radius:8px;font-size:14px;max-width:90%;z-index:20;opacity:0;transition:opacity .2s;pointer-events:none}
+.nm{font-weight:700;max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.txt{font-size:16px;line-height:1.35;white-space:pre-wrap;color:#000}
+#empty{margin:auto;color:#888;font-size:14px;text-align:center;padding:20px}
+#log{flex:0 0 auto;max-height:54px;overflow:hidden;font-size:11px;line-height:1.3;color:#ff8a8a;padding:4px 14px;white-space:pre-line;background:#000}
+form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;padding-bottom:max(8px, env(safe-area-inset-bottom));background:#000;border-top:1px solid #222}
+#counter{align-self:flex-end;font-size:11px;color:#888;padding-right:4px}
+.row{display:flex;gap:8px;align-items:center}
+#inp{flex:1 1 auto;min-width:0;height:44px;padding:0 14px;font-size:16px;border:1px solid #333;border-radius:22px;background:#111;color:#fff;outline:none}
+#inp:focus{border-color:#fff}
+#send{flex:0 0 auto;height:44px;min-width:92px;padding:0 16px;border:0;border-radius:22px;background:#fff;color:#000;font-size:15px;font-weight:700}
+#send:disabled{background:#333;color:#aaa}
+#toast{position:fixed;left:50%;bottom:110px;transform:translateX(-50%);background:#fff;color:#000;padding:10px 14px;border-radius:8px;font-size:14px;max-width:90%;z-index:20;opacity:0;transition:opacity .2s;pointer-events:none}
 #toast.show{opacity:1}
 </style>
 </head>
 <body>
 <div id="name-screen">
   <h1>Anon Chat</h1>
-  <p>Apna naam likho aur chat box mein aa jao.<br>Koi login ya password nahi.</p>
-  <input id="name-input" maxlength="20" placeholder="Apna naam" autocomplete="off" autocapitalize="words">
-  <button id="name-go" disabled>Chat mein jao</button>
-  <div class="note">Msg 1 ghante tak hi dikhte hain. Jis ke paas ye app hai, wo sab isi ek chat mein baat kar sakte hain.</div>
+  <p>Type your name to join the chat.<br>No login or password.</p>
+  <input id="name-input" maxlength="20" placeholder="Your name" autocomplete="off" autocapitalize="words">
+  <button id="name-go" disabled>Join chat</button>
+  <div class="note">Messages stay visible for 1 hour. Everyone with this app chats in this one room.</div>
 </div>
 <header>
-  <div class="title">Anon Chat</div>
-  <div class="sub" id="status">Jud rahe hain...</div>
+  <div class="hd">
+    <div class="title">Anon Chat</div>
+    <div class="sub" id="status">Connecting...</div>
+  </div>
+  <button id="name-change" type="button">Change name</button>
 </header>
 <div id="list">
-  <div id="empty">Abhi koi msg nahi. Pehla msg likho!</div>
+  <div id="empty">No messages yet. Write the first one!</div>
 </div>
-<form id="composer">
-  <textarea id="inp" rows="1" maxlength="1000" placeholder="Msg likho..."></textarea>
-  <button id="send" type="submit" aria-label="Bhejo">&#10148;</button>
+<div id="log" class="hidden"></div>
+<form id="composer" autocomplete="off">
+  <div id="counter">0/50</div>
+  <div class="row">
+    <input id="inp" type="text" maxlength="50" placeholder="Type a message" autocomplete="off">
+    <button id="send" type="submit">Send</button>
+  </div>
 </form>
 <div id="toast"></div>
 <script>
@@ -64,49 +77,43 @@ form{flex:0 0 auto;display:flex;align-items:flex-end;gap:8px;padding:8px 10px;pa
   var TOPIC = "anonchat-d999cd255d9a57c6148a552ecb10517c";
   var RELAY = "https://ntfy.sh/" + TOPIC;
   var HOUR_MS = 60 * 60 * 1000;
-  var MAX_CHARS = 1000;
-  var MAX_BODY_BYTES = 3500;
+  var PRUNE_MS = 15000;
+  var MAX_CHARS = 50;
+  var COOLDOWN_MS = 2000;
   var NAME_KEY = "anonchat_last_name";
-  var CID_KEY = "anonchat_client_id";
+  var IDS_KEY = "anonchat_my_ids";
+  var OLD_CID_KEY = "anonchat_client_id"; // from the first version, used to recognise old own messages
 
   function $(id) { return document.getElementById(id); }
-  var nameScreen = $("name-screen"), nameInput = $("name-input"), nameGo = $("name-go");
-  var list = $("list"), emptyEl = $("empty"), statusEl = $("status");
-  var form = $("composer"), inp = $("inp"), sendBtn = $("send"), toast = $("toast");
+  var nameScreen = $("name-screen"), nameInput = $("name-input"), nameGo = $("name-go"), nameChange = $("name-change");
+  var statusEl = $("status"), list = $("list"), emptyEl = $("empty"), logEl = $("log");
+  var form = $("composer"), inp = $("inp"), counter = $("counter"), sendBtn = $("send"), toast = $("toast");
 
   var myName = "";
-  var myCid = localStorage.getItem(CID_KEY);
-  if (!myCid) {
-    var rnd = new Uint8Array(12);
-    crypto.getRandomValues(rnd);
-    myCid = Array.prototype.map.call(rnd, function (b) { return ("0" + b.toString(16)).slice(-2); }).join("");
-    localStorage.setItem(CID_KEY, myCid);
+  var legacyCid = localStorage.getItem(OLD_CID_KEY) || "";
+  var mineIds = [];
+  try { mineIds = JSON.parse(localStorage.getItem(IDS_KEY) || "[]"); } catch (x) { mineIds = []; }
+  if (!Array.isArray(mineIds)) mineIds = [];
+  var mineSet = new Set(mineIds);
+
+  var items = [];           // { ts, el, timeEl, rid, bid }
+  var byId = new Map();     // relay id -> record
+  var byBody = new Map();   // body id (sent by a phone) -> record
+
+  function cleanName(s) { return String(s == null ? "" : s).replace(/\s+/g, " ").trim().slice(0, 20); }
+  function randomId() {
+    var a = new Uint8Array(8);
+    crypto.getRandomValues(a);
+    return Array.prototype.map.call(a, function (b) { return ("0" + b.toString(16)).slice(-2); }).join("");
   }
-
-  var seen = new Map(); // relay id -> { ts, el }
-
-  function cleanName(s) {
-    return String(s || "").replace(/\s+/g, " ").trim().slice(0, 20);
-  }
-
-  // ---- name screen ----
-  nameInput.value = localStorage.getItem(NAME_KEY) || "";
-  function syncNameBtn() { nameGo.disabled = cleanName(nameInput.value) === ""; }
-  function enterChat() {
-    var n = cleanName(nameInput.value);
-    if (!n) return;
-    myName = n;
-    localStorage.setItem(NAME_KEY, n);
-    nameScreen.classList.add("hidden");
-    scrollEnd();
-  }
-  nameInput.addEventListener("input", syncNameBtn);
-  nameInput.addEventListener("keydown", function (e) { if (e.key === "Enter") enterChat(); });
-  nameGo.addEventListener("click", enterChat);
-  syncNameBtn();
-
-  // ---- helpers ----
+  function pad(n) { return n < 10 ? "0" + n : "" + n; }
+  function hhmm(ms) { var d = new Date(ms); return pad(d.getHours()) + ":" + pad(d.getMinutes()); }
+  function nearBottom() { return list.scrollHeight - list.scrollTop - list.clientHeight < 150; }
+  function scrollEnd() { list.scrollTop = list.scrollHeight; }
+  function updateEmpty() { emptyEl.classList.toggle("hidden", items.length > 0); }
   function setStatus(t) { statusEl.textContent = t; }
+  function describe(e) { return (e && e.message) ? e.message : String(e); }
+
   var toastTimer = null;
   function showToast(t) {
     toast.textContent = t;
@@ -114,129 +121,253 @@ form{flex:0 0 auto;display:flex;align-items:flex-end;gap:8px;padding:8px 10px;pa
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { toast.classList.remove("show"); }, 2500);
   }
-  function pad(n) { return n < 10 ? "0" + n : "" + n; }
-  function hhmm(ms) { var d = new Date(ms); return pad(d.getHours()) + ":" + pad(d.getMinutes()); }
-  function isNearBottom() { return list.scrollHeight - list.scrollTop - list.clientHeight < 150; }
-  function scrollEnd() { list.scrollTop = list.scrollHeight; }
-  function updateEmpty() { emptyEl.classList.toggle("hidden", seen.size > 0); }
+
+  // small on-screen log, keeps the last 3 lines
+  var logLines = [];
+  function logLine(t) {
+    logLines.push(hhmm(Date.now()) + "  " + t);
+    if (logLines.length > 3) logLines = logLines.slice(-3);
+    logEl.textContent = logLines.join("\n");
+    logEl.classList.remove("hidden");
+  }
+
+  // ---- name screen ----
+  var myNameSaved = localStorage.getItem(NAME_KEY) || "";
+  function syncName() { nameGo.disabled = cleanName(nameInput.value) === ""; }
+  function openNameScreen() {
+    nameInput.value = myName || myNameSaved;
+    nameGo.textContent = myName ? "Save name" : "Join chat";
+    syncName();
+    nameScreen.classList.remove("hidden");
+    nameInput.focus();
+  }
+  function joinChat() {
+    var n = cleanName(nameInput.value);
+    if (!n) return;
+    myName = n;
+    myNameSaved = n;
+    localStorage.setItem(NAME_KEY, n);
+    nameScreen.classList.add("hidden");
+    scrollEnd();
+    inp.focus();
+  }
+  nameInput.addEventListener("input", syncName);
+  nameInput.addEventListener("keydown", function (e) { if (e.key === "Enter") joinChat(); });
+  nameGo.addEventListener("click", joinChat);
+  nameChange.addEventListener("click", openNameScreen);
 
   // ---- messages ----
-  function addMsg(id, tsMs, body) {
-    if (!id || seen.has(id)) return;
-    if (!tsMs || Date.now() - tsMs >= HOUR_MS) return; // older than 1 hour: hide
-    var mine = body.c === myCid;
-    var stick = mine || isNearBottom();
+  function rememberMine(bid) {
+    mineIds.push(bid);
+    if (mineIds.length > 300) mineIds = mineIds.slice(-300);
+    mineSet = new Set(mineIds);
+    try { localStorage.setItem(IDS_KEY, JSON.stringify(mineIds)); } catch (x) { /* storage full: ignore */ }
+  }
+
+  function confirmRecord(rec, rid, tsMs) {
+    if (rid) { rec.rid = rid; byId.set(rid, rec); }
+    if (tsMs) { rec.ts = tsMs; rec.timeEl.textContent = hhmm(tsMs); }
+    rec.el.classList.remove("pending");
+  }
+
+  // Adds a message once. Dedupes by relay id and by the id inside the body.
+  function ingest(rid, tsMs, body, pending) {
+    if (!body || typeof body !== "object") return null;
+    var text = body.text !== undefined ? body.text : body.t;
+    if (typeof text !== "string") return null;
+    var bid = typeof body.id === "string" ? body.id : "";
+
+    if (rid && byId.has(rid)) return byId.get(rid);
+    if (bid && byBody.has(bid)) {
+      var ex = byBody.get(bid);
+      if (!pending) confirmRecord(ex, rid, tsMs);
+      return ex;
+    }
+    if (!pending && (!tsMs || Date.now() - tsMs >= HOUR_MS)) return null; // older than 1 hour: hidden
+
+    var name = cleanName(body.name !== undefined ? body.name : body.n) || "Anon";
+    var mine = (bid && mineSet.has(bid)) || (!!legacyCid && body.c === legacyCid);
+    var stick = mine || nearBottom();
 
     var div = document.createElement("div");
-    div.className = "msg " + (mine ? "mine" : "other");
-
+    div.className = "msg" + (mine ? " mine" : "") + (pending ? " pending" : "");
     var meta = document.createElement("div");
     meta.className = "meta";
     var nm = document.createElement("span");
     nm.className = "nm";
-    nm.textContent = cleanName(body.n) || "Anon";
+    nm.textContent = name;
     var tm = document.createElement("span");
-    tm.textContent = hhmm(tsMs);
+    tm.textContent = hhmm(tsMs || Date.now());
     meta.appendChild(nm);
     meta.appendChild(tm);
-
     var tx = document.createElement("div");
     tx.className = "txt";
-    tx.textContent = String(body.t);
-
+    tx.textContent = text;
     div.appendChild(meta);
     div.appendChild(tx);
+
+    var rec = { ts: tsMs || Date.now(), el: div, timeEl: tm, rid: rid || "", bid: bid };
+    items.push(rec);
+    if (rid) byId.set(rid, rec);
+    if (bid) byBody.set(bid, rec);
     list.appendChild(div);
-    seen.set(id, { ts: tsMs, el: div });
     updateEmpty();
     if (stick) scrollEnd();
+    return rec;
   }
 
-  // remove anything older than 1 hour, every 15 seconds
+  // remove anything older than 1 hour
   function prune() {
     var now = Date.now();
-    seen.forEach(function (v, k) {
-      if (now - v.ts >= HOUR_MS) {
-        v.el.remove();
-        seen.delete(k);
-      }
+    items = items.filter(function (rec) {
+      if (now - rec.ts < HOUR_MS) return true;
+      rec.el.remove();
+      if (rec.rid) byId.delete(rec.rid);
+      if (rec.bid) byBody.delete(rec.bid);
+      return false;
     });
     updateEmpty();
   }
-  setInterval(prune, 15000);
-  document.addEventListener("visibilitychange", function () {
-    if (!document.hidden) prune();
-  });
+  setInterval(prune, PRUNE_MS);
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) prune(); });
 
-  // ---- live feed (history of last hour + new messages) ----
+  // ---- live feed: last hour of history, then new messages ----
   var es = null;
-  var retryTimer = null;
+  var reTimer = null;
   function connect() {
     if (es) { es.close(); es = null; }
-    setStatus("Jud rahe hain...");
+    setStatus("Connecting...");
     es = new EventSource(RELAY + "/sse?since=1h");
-    es.onopen = function () { setStatus("Online | 1 ghante ke msg dikhte hain"); };
+    es.onopen = function () { setStatus("Online | showing last 1 hour"); };
     es.onmessage = function (e) {
       var ev;
       try { ev = JSON.parse(e.data); } catch (x) { return; }
-      if (!ev || ev.event !== "message" || typeof ev.message !== "string") return;
+      if (!ev || ev.event !== "message" || typeof ev.message !== "string" || !ev.id) return;
       var body;
       try { body = JSON.parse(ev.message); } catch (x) { return; }
-      if (!body || typeof body.t !== "string") return;
-      addMsg(ev.id, ev.time * 1000, body);
+      ingest(ev.id, Number(ev.time) * 1000, body, false);
     };
     es.onerror = function () {
       if (es && es.readyState === EventSource.CLOSED) {
-        setStatus("Net nahi hai, dubara jud rahe hain...");
-        clearTimeout(retryTimer);
-        retryTimer = setTimeout(connect, 5000);
+        setStatus("Connection lost. Reconnecting...");
+        clearTimeout(reTimer);
+        reTimer = setTimeout(connect, 5000);
       } else {
-        setStatus("Net check karo, dubara jud rahe hain...");
+        setStatus("Connection problem. Reconnecting...");
       }
     };
   }
 
   // ---- sending ----
-  function autosize() {
-    inp.style.height = "auto";
-    inp.style.height = Math.min(inp.scrollHeight, 120) + "px";
-  }
-  inp.addEventListener("input", autosize);
+  function updCounter() { counter.textContent = inp.value.length + "/" + MAX_CHARS; }
+  inp.addEventListener("input", function () {
+    if (inp.value.length > MAX_CHARS) inp.value = inp.value.slice(0, MAX_CHARS);
+    updCounter();
+  });
 
-  var sending = false;
-  function send() {
-    if (sending) return;
-    if (!myName) { nameScreen.classList.remove("hidden"); return; }
-    var text = inp.value.trim();
-    if (!text) return;
-    if (text.length > MAX_CHARS) { showToast("Msg 1000 letter se chhota rakho"); return; }
-    var payload = JSON.stringify({ n: myName, c: myCid, t: text });
-    if (new TextEncoder().encode(payload).length > MAX_BODY_BYTES) {
-      showToast("Msg bahut lamba hai, thoda chhota karo");
-      return;
-    }
-    sending = true;
+  var cooling = false;
+  var cdTick = null;
+  function startCooldown() {
+    cooling = true;
+    var until = Date.now() + COOLDOWN_MS;
     sendBtn.disabled = true;
-    fetch(RELAY, {
-      method: "POST",
-      headers: { "Content-Type": "text/plain" },
-      body: payload
-    }).then(function (r) {
-      if (!r.ok) throw new Error("http " + r.status);
-      return r.json();
-    }).then(function (j) {
-      addMsg(j.id, j.time * 1000, { n: myName, c: myCid, t: text });
-      if (inp.value.trim() === text) { inp.value = ""; autosize(); }
-    }).catch(function () {
-      showToast("Msg nahi gaya. Net check karo aur dubara bhejo.");
-    }).then(function () {
-      sending = false;
-      sendBtn.disabled = false;
+    sendBtn.textContent = "Wait 2s";
+    clearInterval(cdTick);
+    cdTick = setInterval(function () {
+      var left = until - Date.now();
+      if (left <= 0) {
+        clearInterval(cdTick);
+        cooling = false;
+        sendBtn.disabled = false;
+        sendBtn.textContent = "Send";
+      } else {
+        sendBtn.textContent = "Wait " + Math.ceil(left / 1000) + "s";
+      }
+    }, 200);
+  }
+
+  function xhrPost(payload) {
+    return new Promise(function (resolve, reject) {
+      var x = new XMLHttpRequest();
+      x.open("POST", RELAY, true);
+      x.timeout = 15000;
+      x.onload = function () {
+        if (x.status >= 200 && x.status < 300) {
+          try { resolve(JSON.parse(x.responseText)); } catch (e) { reject(new Error("bad reply from relay")); }
+        } else {
+          reject(new Error("relay answered HTTP " + x.status));
+        }
+      };
+      x.onerror = function () { reject(new Error("network error (XHR)")); };
+      x.ontimeout = function () { reject(new Error("timed out (XHR)")); };
+      x.send(payload);
     });
   }
-  form.addEventListener("submit", function (e) { e.preventDefault(); send(); });
 
+  // Plain POST with no custom headers. If it fails, try again with XHR.
+  function postMessage(payload) {
+    return fetch(RELAY, { method: "POST", body: payload })
+      .then(function (r) {
+        if (!r.ok) {
+          var he = new Error("relay answered HTTP " + r.status);
+          he.httpError = true; // the relay did answer: no point retrying
+          throw he;
+        }
+        return r.json();
+      })
+      .catch(function (e1) {
+        if (e1.httpError) throw e1;
+        logLine("Fetch failed: " + describe(e1) + ". Trying XHR.");
+        return xhrPost(payload);
+      })
+      .then(function (j) {
+        if (!j || !j.id) throw new Error("relay reply had no message id");
+        return j;
+      });
+  }
+
+  function failSend(rec, text, err) {
+    if (rec.rid) return; // the relay already has it
+    rec.el.remove();
+    items = items.filter(function (r) { return r !== rec; });
+    if (rec.bid) byBody.delete(rec.bid);
+    updateEmpty();
+    if (!inp.value) { inp.value = text; updCounter(); }
+    logLine("Not sent: " + describe(err));
+    showToast("Message not sent. Check your connection and try again.");
+  }
+
+  function send() {
+    if (cooling) return;
+    if (!myName) { openNameScreen(); return; }
+    var text = inp.value.trim().slice(0, MAX_CHARS);
+    if (!text) return;
+
+    var bid = randomId();
+    var body = { name: myName, text: text, ts: Date.now(), id: bid };
+    rememberMine(bid);
+    var rec = ingest("", Date.now(), body, true);
+    inp.value = "";
+    updCounter();
+    startCooldown();
+    if (!rec) return;
+
+    postMessage(JSON.stringify(body)).then(function (j) {
+      confirmRecord(rec, j.id, Number(j.time) * 1000);
+    }).catch(function (err) {
+      failSend(rec, text, err);
+    });
+  }
+
+  form.addEventListener("submit", function (e) {
+    e.preventDefault();
+    if (cooling) return;
+    send();
+  });
+
+  updCounter();
   updateEmpty();
+  openNameScreen();
   connect();
 })();
 </script>

@@ -53,8 +53,8 @@ public class MainActivity extends Activity {
             }
             return new String(out.toByteArray(), StandardCharsets.UTF_8);
         } catch (IOException e) {
-            return "<html><body style='background:#0b141a;color:#fff;font-family:sans-serif'>"
-                    + "<p>App page load nahi hui. Dubara kholo.</p></body></html>";
+            return "<html><body style='background:#000;color:#fff;font-family:sans-serif'>"
+                    + "<p>The chat page could not be loaded. Close the app and open it again.</p></body></html>";
         }
     }
 
