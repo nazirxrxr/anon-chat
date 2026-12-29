@@ -1,10 +1,17 @@
 package com.anonchat.app;
 
 import android.Manifest;
+import android.annotation.TargetApi;
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.util.Base64;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
@@ -34,14 +41,28 @@ public class MainActivity extends Activity {
     private static final String RELAY_PREFIX = "https://ntfy.sh/";
     // signalling parts are about 2100 characters of JSON; the relay accepts up to 4096 bytes
     private static final int MAX_BODY_CHARS = 3500;
+    // a shrunk photo is about 250 KB; the page refuses to send anything above 600 KB
+    private static final int MAX_PHOTO_BYTES = 600 * 1024;
     private static final int PERMISSION_REQUEST = 41;
+    private static final int FILE_REQUEST = 42;
     private static final int CONNECT_TIMEOUT_MS = 15000;
     private static final int READ_TIMEOUT_MS = 20000;
     private static final int MAX_REPLY_BYTES = 1024 * 1024;
 
     private WebView web;
     private ExecutorService net;
-    private PermissionRequest pendingPermission;
+
+    // Permission requests from the page. Only one phone prompt runs at a time; later requests
+    // wait in the queue and are answered after the prompt, never denied.
+    private boolean prompting = false;
+    private ArrayList<PermissionRequest> batch = new ArrayList<>();
+    private ArrayList<PermissionRequest> queued = new ArrayList<>();
+
+    // Photo picker: the callback the page is waiting on.
+    private ValueCallback<Uri[]> fileCallback;
+
+    // Speaker choice for the current call (on by default).
+    private boolean speakerOn = true;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -62,8 +83,8 @@ public class MainActivity extends Activity {
 
         // window.NativeRelay in the page: sends the chat requests from the app's own network code.
         web.addJavascriptInterface(new NativeRelay(), "NativeRelay");
-        // window.NativeCall.setCallMode(on): loudspeaker and call audio mode during a group call
-        web.addJavascriptInterface(new NativeCall(), "NativeCall");
+        // window.NativeAudio: speaker and audio mode for calls.
+        web.addJavascriptInterface(new NativeAudio(), "NativeAudio");
 
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -73,8 +94,8 @@ public class MainActivity extends Activity {
             }
         });
 
-        // Camera and microphone for calls: the page asks, the app asks the phone for permission first.
         web.setWebChromeClient(new WebChromeClient() {
+            // Camera and microphone for calls: the page asks, the app asks the phone for permission first.
             @Override
             public void onPermissionRequest(final PermissionRequest request) {
                 runOnUiThread(new Runnable() {
@@ -83,6 +104,26 @@ public class MainActivity extends Activity {
                         handleWebPermission(request);
                     }
                 });
+            }
+
+            // The Photo button: opens the gallery and gives the chosen picture back to the page.
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback,
+                                             WebChromeClient.FileChooserParams params) {
+                if (fileCallback != null) {
+                    fileCallback.onReceiveValue(null);
+                }
+                fileCallback = callback;
+                Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                intent.setType("image/*");
+                try {
+                    startActivityForResult(Intent.createChooser(intent, "Choose a photo"), FILE_REQUEST);
+                } catch (ActivityNotFoundException e) {
+                    fileCallback = null;
+                    return false;
+                }
+                return true;
             }
         });
 
@@ -110,10 +151,12 @@ public class MainActivity extends Activity {
             grantCapture(request);
             return;
         }
-        if (pendingPermission != null) {
-            pendingPermission.deny();
+        if (prompting) {
+            queued.add(request);
+            return;
         }
-        pendingPermission = request;
+        prompting = true;
+        batch.add(request);
         requestPermissions(missing.toArray(new String[0]), PERMISSION_REQUEST);
     }
 
@@ -138,11 +181,32 @@ public class MainActivity extends Activity {
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode != PERMISSION_REQUEST) return;
-        PermissionRequest request = pendingPermission;
-        pendingPermission = null;
-        if (request != null) {
-            grantCapture(request);
+        prompting = false;
+        ArrayList<PermissionRequest> done = batch;
+        batch = new ArrayList<>();
+        for (PermissionRequest r : done) {
+            grantCapture(r);
         }
+        // requests that came in during the prompt now get their own check
+        ArrayList<PermissionRequest> next = queued;
+        queued = new ArrayList<>();
+        for (PermissionRequest r : next) {
+            handleWebPermission(r);
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != FILE_REQUEST) return;
+        ValueCallback<Uri[]> cb = fileCallback;
+        fileCallback = null;
+        if (cb == null) return;
+        Uri[] result = null;
+        if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+            result = new Uri[]{data.getData()};
+        }
+        cb.onReceiveValue(result);
     }
 
     // Android Back: the page goes back one screen; on the Home page the app closes.
@@ -183,16 +247,39 @@ public class MainActivity extends Activity {
     public class NativeRelay {
         @JavascriptInterface
         public void publish(String url, String body, String callbackId) {
-            startRequest("POST", url, body, callbackId);
+            if (body != null && body.length() > MAX_BODY_CHARS) {
+                deliver(callbackId, 0, "", "message too long");
+                return;
+            }
+            byte[] data = body == null ? null : body.getBytes(StandardCharsets.UTF_8);
+            startRequest("POST", url, data, "text/plain; charset=utf-8", null, callbackId);
         }
 
         @JavascriptInterface
         public void poll(String url, String callbackId) {
-            startRequest("GET", url, null, callbackId);
+            startRequest("GET", url, null, null, null, callbackId);
+        }
+
+        // A shrunk photo (base64 JPEG) uploaded as an attachment to the relay topic.
+        @JavascriptInterface
+        public void publishPhoto(String url, String base64, String callbackId) {
+            byte[] data;
+            try {
+                data = Base64.decode(base64, Base64.DEFAULT);
+            } catch (IllegalArgumentException e) {
+                deliver(callbackId, 0, "", "bad picture data");
+                return;
+            }
+            if (data.length > MAX_PHOTO_BYTES) {
+                deliver(callbackId, 0, "", "picture too large");
+                return;
+            }
+            startRequest("PUT", url, data, "image/jpeg", "photo.jpg", callbackId);
         }
     }
 
-    private void startRequest(final String method, final String url, final String body, final String callbackId) {
+    private void startRequest(final String method, final String url, final byte[] body,
+                              final String contentType, final String filename, final String callbackId) {
         ExecutorService pool = net;
         if (pool == null || pool.isShutdown()) {
             deliver(callbackId, 0, "", "app is closing");
@@ -201,13 +288,13 @@ public class MainActivity extends Activity {
         pool.execute(new Runnable() {
             @Override
             public void run() {
-                request(method, url, body, callbackId);
+                request(method, url, body, contentType, filename, callbackId);
             }
         });
     }
 
     // Runs on a background thread.
-    private void request(String method, String url, String body, String callbackId) {
+    private void request(String method, String url, byte[] body, String contentType, String filename, String callbackId) {
         int status = 0;
         String text = "";
         String error = "";
@@ -216,21 +303,20 @@ public class MainActivity extends Activity {
             if (url == null || !url.startsWith(RELAY_PREFIX)) {
                 throw new IOException("address not allowed");
             }
-            if (body != null && body.length() > MAX_BODY_CHARS) {
-                throw new IOException("message too long");
-            }
             conn = (HttpURLConnection) new URL(url).openConnection();
             conn.setRequestMethod(method);
             conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
             conn.setReadTimeout(READ_TIMEOUT_MS);
             conn.setUseCaches(false);
             if (body != null) {
-                byte[] data = body.getBytes(StandardCharsets.UTF_8);
                 conn.setDoOutput(true);
-                conn.setFixedLengthStreamingMode(data.length);
-                conn.setRequestProperty("Content-Type", "text/plain; charset=utf-8");
+                conn.setFixedLengthStreamingMode(body.length);
+                conn.setRequestProperty("Content-Type", contentType);
+                if (filename != null) {
+                    conn.setRequestProperty("Filename", filename);
+                }
                 try (OutputStream os = conn.getOutputStream()) {
-                    os.write(data);
+                    os.write(body);
                 }
             }
             status = conn.getResponseCode();
@@ -287,25 +373,92 @@ public class MainActivity extends Activity {
         });
     }
 
-    /** Speaker and audio mode for calls. */
-    public class NativeCall {
+    /** Speaker and audio mode for calls. The page degrades when this object is missing. */
+    public class NativeAudio {
+        // on: call audio mode on (speaker follows the last choice); off: back to normal audio
         @JavascriptInterface
         public void setCallMode(final boolean on) {
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
-                    AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
-                    if (am == null) return;
-                    if (on) {
-                        am.setMode(AudioManager.MODE_IN_COMMUNICATION);
-                        am.setSpeakerphoneOn(true);
-                    } else {
-                        am.setSpeakerphoneOn(false);
-                        am.setMode(AudioManager.MODE_NORMAL);
-                    }
+                    applyCallMode(on);
                 }
             });
         }
+
+        @JavascriptInterface
+        public void setSpeaker(final boolean on) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    speakerOn = on;
+                    AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+                    if (am == null) return;
+                    routeAudio(am);
+                }
+            });
+        }
+    }
+
+    private void applyCallMode(boolean on) {
+        AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+        if (am == null) return;
+        if (on) {
+            am.setMode(AudioManager.MODE_IN_COMMUNICATION);
+            routeAudio(am);
+        } else {
+            clearCommunicationDevice(am);
+            am.setSpeakerphoneOn(false);
+            am.setMode(AudioManager.MODE_NORMAL);
+            speakerOn = true;
+        }
+    }
+
+    // Sends call sound to the speaker or the earpiece. A wired headset or Bluetooth device keeps the sound.
+    private void routeAudio(AudioManager am) {
+        boolean headset = headsetConnected(am);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            routeAudioS(am, headset);
+        } else {
+            am.setSpeakerphoneOn(speakerOn && !headset);
+        }
+    }
+
+    @TargetApi(Build.VERSION_CODES.S)
+    private void routeAudioS(AudioManager am, boolean headset) {
+        if (headset) {
+            am.clearCommunicationDevice();
+            return;
+        }
+        int want = speakerOn ? AudioDeviceInfo.TYPE_BUILTIN_SPEAKER : AudioDeviceInfo.TYPE_BUILTIN_EARPIECE;
+        for (AudioDeviceInfo d : am.getAvailableCommunicationDevices()) {
+            if (d.getType() == want) {
+                am.setCommunicationDevice(d);
+                return;
+            }
+        }
+        am.clearCommunicationDevice();
+    }
+
+    private void clearCommunicationDevice(AudioManager am) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            am.clearCommunicationDevice();
+        }
+    }
+
+    private static boolean headsetConnected(AudioManager am) {
+        AudioDeviceInfo[] devices = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS);
+        for (AudioDeviceInfo d : devices) {
+            int t = d.getType();
+            if (t == AudioDeviceInfo.TYPE_WIRED_HEADSET
+                    || t == AudioDeviceInfo.TYPE_WIRED_HEADPHONES
+                    || t == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+                    || t == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+                    || t == AudioDeviceInfo.TYPE_USB_HEADSET) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override
@@ -326,6 +479,10 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (fileCallback != null) {
+            fileCallback.onReceiveValue(null);
+            fileCallback = null;
+        }
         if (net != null) {
             net.shutdownNow();
             net = null;

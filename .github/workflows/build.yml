@@ -54,21 +54,21 @@ jobs:
           SHA=$(grep -i "certificate SHA-256 digest" /tmp/certs.txt | head -1 | sed 's/.*digest: *//' | tr -d ' ' | tr 'A-F' 'a-f')
           if [ "$SHA" != "fed732e9647eaa6446bc0eb406ecd5b5384d796171c4b7897fe558cf472c3a61" ]; then echo "Signing key does not match the committed key"; exit 1; fi
           "$BT/aapt" dump badging AnonChat.apk > /tmp/badging.txt
-          grep -q "versionCode='4'" /tmp/badging.txt || { echo "versionCode is not 4"; exit 1; }
-          grep -q "versionName='4'" /tmp/badging.txt || { echo "versionName is not 4"; exit 1; }
+          grep -q "versionCode='5'" /tmp/badging.txt || { echo "versionCode is not 5"; exit 1; }
+          grep -q "versionName='5'" /tmp/badging.txt || { echo "versionName is not 5"; exit 1; }
           grep -q "application-label:'PN ROOM'" /tmp/badging.txt || { echo "App name is not PN ROOM"; exit 1; }
 
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG=v4
+          TAG=v5
           if gh release view "$TAG" > /dev/null 2>&1; then
             gh release upload "$TAG" AnonChat.apk --clobber
             gh release edit "$TAG" --latest
           else
             gh release create "$TAG" AnonChat.apk \
               --latest \
-              --title "PN ROOM 4" \
-              --notes "PN ROOM version 4: home page with Call, Video Call and Chat. Call and Video Call have 5 groups of up to 6 people each. The keyboard stays open while sending messages. Download AnonChat.apk and install it over the old app. If the phone refuses, uninstall the old app once and install this one. Allow installing from unknown sources when the phone asks."
+              --title "PN ROOM 5" \
+              --notes "PN ROOM version 5: calls are fixed (video of the other person and call audio now work, with a status line on the call screen). New: Speaker button on calls (on by default). New: Photo button in chat to send a picture from the gallery. New: Call button in chat with Video Call and Voice Call; the call floats over the chat and can be enlarged or made small again. Calls keep going while you chat. Download AnonChat.apk and install it over the old app, no uninstall needed. Allow Camera and Microphone when the app asks."
           fi
