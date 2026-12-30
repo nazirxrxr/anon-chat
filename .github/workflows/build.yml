@@ -2,8 +2,13 @@ name: Build APK
 
 on:
   push:
-    branches: [main]
+    branches: [v7]
   workflow_dispatch:
+    inputs:
+      promote:
+        description: 'Publish as the latest release (only after the Worker URL is set in config.json)'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -54,21 +59,33 @@ jobs:
           SHA=$(grep -i "certificate SHA-256 digest" /tmp/certs.txt | head -1 | sed 's/.*digest: *//' | tr -d ' ' | tr 'A-F' 'a-f')
           if [ "$SHA" != "fed732e9647eaa6446bc0eb406ecd5b5384d796171c4b7897fe558cf472c3a61" ]; then echo "Signing key does not match the committed key"; exit 1; fi
           "$BT/aapt" dump badging AnonChat.apk > /tmp/badging.txt
-          grep -qF "versionCode='7'" /tmp/badging.txt || { echo "versionCode is not 7"; exit 1; }
-          grep -qF "versionName='6.1'" /tmp/badging.txt || { echo "versionName is not 6.1"; exit 1; }
+          grep -qF "versionCode='8'" /tmp/badging.txt || { echo "versionCode is not 8"; exit 1; }
+          grep -qF "versionName='7'" /tmp/badging.txt || { echo "versionName is not 7"; exit 1; }
           grep -q "application-label:'PN ROOM'" /tmp/badging.txt || { echo "App name is not PN ROOM"; exit 1; }
 
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          PROMOTE: ${{ inputs.promote }}
         run: |
-          TAG=v6.1
+          # Never touches the v6.1 release. Normal runs make a pre-release v7-pending (not latest).
+          # Only a manual run with promote=true makes the release v7 the latest one.
+          if [ "$PROMOTE" = "true" ]; then
+            TAG=v7
+            LATEST="--latest"
+            TITLE="PN ROOM 7"
+            PRE="--prerelease=false"
+          else
+            TAG=v7-pending
+            LATEST="--latest=false"
+            TITLE="PN ROOM 7 (pending test, not latest)"
+            PRE="--prerelease"
+          fi
+          NOTES="PN ROOM version 7: chat now runs on our own free server (Cloudflare Worker) instead of public MQTT. Each phone has a hidden ID that only the admin sees. Admin opens from the PN ROOM title (tap 7 times on Home). Messages you delete or edit disappear for everyone, but the admin can still see them marked deleted. Chat keeps the last 1 hour. Photos up to about 150 KB. Calls: Call 1 to Call 5 and Video 1 to Video 5, no limit on people. Notifications come from the new server. All version 6.1 features stay. Install AnonChat.apk over the old app, no uninstall needed."
           if gh release view "$TAG" > /dev/null 2>&1; then
             gh release upload "$TAG" AnonChat.apk --clobber
-            gh release edit "$TAG" --latest
+            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES" $PRE $LATEST
           else
-            gh release create "$TAG" AnonChat.apk \
-              --latest \
-              --title "PN ROOM 6.1" \
-              --notes "PN ROOM version 6.1: the chat wallpaper now shows behind the chat messages. In version 6 the wallpaper file was not loaded, so the chat stayed plain black; the wallpaper is now part of the page itself. Everything else from version 6 stays: no login, one shared room, no message length limit, no call limit, notifications for new chat messages ON by default (Home has a Notifications ON/OFF switch), Bluetooth earbuds for calls. Install AnonChat.apk over the old app, no uninstall needed. Allow Camera, Microphone, Notifications and Nearby devices (Bluetooth) when the app asks. Anyone with the app can read the chat; free public servers give no guarantee."
+            gh release create "$TAG" AnonChat.apk --target "$GITHUB_SHA" --title "$TITLE" --notes "$NOTES" $PRE $LATEST
           fi
+          gh release view "$TAG" --json tagName,isPrerelease,isLatest,url

@@ -128,6 +128,30 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
 #chat #empty{color:#fff;text-shadow:0 1px 3px #000}
 #chat #log{color:#fff}
 #notify-btn .bs{display:block}
+.pnote{margin:8px 12px;font-size:12px;color:#888;text-align:center}
+#admin-login{position:fixed;inset:0;z-index:30;background:rgba(0,0,0,.8);display:flex;align-items:center;justify-content:center;padding:20px}
+#admin-login .al-box{width:100%;max-width:320px;background:#111;border:1px solid #333;border-radius:12px;padding:18px;display:flex;flex-direction:column;gap:10px}
+#admin-login .al-title{font-size:17px;font-weight:700}
+#admin-login input{width:100%;padding:12px;font-size:16px;border:1px solid #333;border-radius:8px;background:#000;color:#fff;outline:none;box-sizing:border-box}
+#admin-login .al-msg{font-size:13px;color:#ff8a8a;min-height:16px}
+#admin-login .al-btns{display:flex;gap:8px;justify-content:flex-end}
+#admin-login .al-btns button{padding:10px 14px;border-radius:8px;border:1px solid #444;background:#222;color:#fff;font-size:14px}
+#admin-login .al-btns #admin-go{background:#fff;color:#000}
+#admin-list{flex:1 1 auto;overflow-y:auto;padding:10px 12px;display:flex;flex-direction:column;gap:10px;-webkit-overflow-scrolling:touch}
+.adm-row{border:1px solid #333;border-radius:10px;padding:8px 10px;background:#0b0b0b;display:flex;flex-direction:column;gap:6px}
+.adm-row.gone{opacity:.6;border-style:dashed}
+.adm-head{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;font-size:12px;color:#aaa}
+.adm-name{font-weight:700;color:#fff;font-size:14px}
+.adm-id{font-family:monospace;color:#8f8}
+.adm-tag{align-self:flex-start;font-size:11px;padding:2px 6px;border-radius:6px;background:#522;color:#fdd}
+.adm-tag.ed{background:#224;color:#ddf}
+.adm-txt{font-size:14px;white-space:pre-wrap;word-break:break-word}
+.adm-img{max-width:100%;max-height:260px;border-radius:8px;align-self:flex-start}
+.adm-row button{align-self:flex-start;padding:6px 10px;border-radius:8px;border:1px solid #a33;background:#300;color:#fdd;font-size:13px}
+.msg .acts{display:none;gap:8px;margin-top:6px;justify-content:flex-end}
+.msg.sel .acts{display:flex}
+.msg .acts button{padding:4px 10px;border-radius:6px;border:1px solid #555;background:#eee;color:#000;font-size:12px}
+.msg .acts .act-del{border-color:#a33;background:#fdd;color:#600}
 </style>
 </head>
 <body>
@@ -137,12 +161,13 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
   <input id="name-input" maxlength="20" placeholder="Your name" autocomplete="off" autocapitalize="words">
   <button id="name-go" disabled>Continue</button>
   <div class="note">Chat messages stay visible for 1 hour.</div>
+  <div class="note">Admin can see deleted messages.</div>
 </div>
 
 <section id="home" class="screen hidden">
   <header>
     <div class="hd">
-      <div class="title">PN ROOM</div>
+      <div class="title" id="home-title">PN ROOM</div>
       <div id="home-name"></div>
     </div>
     <button class="hbtn" id="home-name-change" type="button">Change name</button>
@@ -154,6 +179,8 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
     <button class="bigbox" type="button" data-go="chat">Chat<span class="bs">Text chat room. Last 1 hour</span></button>
     <button class="bigbox" id="notify-btn" type="button">Notifications: ON<span class="bs">Shows new chat messages when the app is in the background</span></button>
   </div>
+  <div class="note">Chat messages stay visible for 1 hour.</div>
+  <div class="note">Admin can see deleted messages.</div>
 </section>
 
 <section id="groups" class="screen hidden">
@@ -208,13 +235,36 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
     <div id="empty">No messages yet. Write the first one!</div>
   </div>
   <div id="log" class="hidden"></div>
-  <form id="composer" autocomplete="off">
+  <div class="pnote">Admin can see deleted messages</div>
+      <form id="composer" autocomplete="off">
     <div class="row">
       <button id="photo-btn" type="button" tabindex="-1">Photo</button>
       <input id="inp" type="text" placeholder="Type a message" autocomplete="off" enterkeyhint="send">
       <button id="send" type="button" tabindex="-1">Send</button>
     </div>
   </form>
+</section>
+
+<div id="admin-login" class="hidden">
+  <div class="al-box">
+    <div class="al-title">Admin</div>
+    <input id="admin-code" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Admin code">
+    <div id="admin-msg" class="al-msg"></div>
+    <div class="al-btns"><button id="admin-cancel" type="button">Cancel</button><button id="admin-go" type="button">Open</button></div>
+  </div>
+</div>
+
+<section id="admin" class="screen hidden">
+  <header>
+    <button class="hbtn" id="admin-back" type="button">Home</button>
+    <div class="hd">
+      <div class="title">Admin</div>
+      <div id="admin-status" class="sub"></div>
+    </div>
+    <button class="hbtn" id="admin-refresh" type="button">Refresh</button>
+  </header>
+  <div class="pnote">Deleted and edited copies stay here, marked. Tap Delete for everyone to remove a message.</div>
+  <div id="admin-list"></div>
 </section>
 
 <div id="float" class="hidden">
@@ -249,18 +299,23 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
 (function () {
   "use strict";
   // ---------- constants ----------
-  var PROD_PREFIX = "pnroom-59643e557240795546140410";
-  var PREFIX = PROD_PREFIX;
-  if (typeof window.__PN_PREFIX === "string" && /^pnroom[a-z]*-[a-f0-9]{8,40}$/.test(window.__PN_PREFIX)) PREFIX = window.__PN_PREFIX;
-  var NT_PREFIX = "pnroomfb-" + PREFIX.split("-")[1] + "-";   // free relay used only as a backup
-  var BROKERS = ["wss://broker.hivemq.com:8884/mqtt", "wss://broker.emqx.io:8084/mqtt"];
-  var MQ_CONNECT_MS = 6000, MQ_PUB_MS = 15000, MQ_PHOTO_MS = 30000, MQ_PING_MS = 25000, MQ_DEAD_MS = 70000;
-  var BACKUP_AFTER_MS = 8000, PROBE_MS = 15000, POLL_MS = 3000;
-  var HOUR_MS = 60 * 60 * 1000, PRUNE_MS = 15000, DUP_MS = 300;
-  var PART_CHARS = 3000, BACKUP_PART_BYTES = 2000, NATIVE_TIMEOUT_MS = 30000, PHOTO_TIMEOUT_MS = 90000;
+  // The one server address. Set it to your Worker address (no path). The app also reads assets/config.json.
+  var SERVER_BASE = "https://pn-room.REPLACE-WITH-SUBDOMAIN.workers.dev";
+  var qm = /[?&]server=([^&#]+)/.exec(location.search || "");
+  if (qm && /^http:\/\/127\.0\.0\.1:\d+$/.test(decodeURIComponent(qm[1]))) SERVER_BASE = decodeURIComponent(qm[1]);   // browser tests only
+  try {
+    // On the phone the app passes the same address from assets/config.json (one place to change it there).
+    if (window.NativeConfig && typeof window.NativeConfig.server === "function") {
+      var nsv = String(window.NativeConfig.server() || "");
+      if (/^https:\/\/[A-Za-z0-9.-]+(:\d+)?$/.test(nsv)) SERVER_BASE = nsv;
+    }
+  } catch (x) { /* keep the constant above */ }
   var NAME_KEY = "anonchat_last_name", CID_KEY = "pnroom_cid", NOTIFY_KEY = "pnroom_notify", ASKED_KEY = "pnroom_notify_asked";
-  var ATT_PREFIX = "https://ntfy.sh/file/";
+  var ADM_KEY = "pnroom_admtok";
+  var HOUR_MS = 60 * 60 * 1000, PRUNE_MS = 15000, DUP_MS = 300;
+  var PART_CHARS = 3000, ACK_MS = 20000, PING_MS = 25000, DEAD_MS = 70000;
   var PHOTO_TARGET = 110 * 1024, PHOTO_MAX = 150 * 1024;
+  var ADMIN_TAPS = 7, ADMIN_TAP_GAP = 4000, ADMIN_POLL_MS = 5000;
   var SAFETY_CAP = 30;   // silent safety valve only, never shown
   var GROUPS = {
     call: [
@@ -273,7 +328,6 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
     ]
   };
   var ALL_KEYS = ["call-1", "call-2", "call-3", "call-4", "call-5", "video-1", "video-2", "video-3", "video-4", "video-5"];
-  var NT_TOPICS = [NT_PREFIX + "chat"].concat(ALL_KEYS.map(function (k) { return NT_PREFIX + k; }));
   var HELLO_MS = 20000, STALE_MS = 60000, TICK_MS = 5000, LIST_MS = 3000;
   var OFFER_RETRY_MS = 30000, GATHER_MS = 2500, SIG_CHUNK = 2000, SIG_MAX_AGE_MS = 30000;
   var REQ_GUARD_MS = 5000, DISC_RESTART_MS = 6000, FAIL_RETRY_MS = 2000, SPEAK_LEVEL = 0.02;
@@ -300,7 +354,7 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
   var floatEl = $("float"), floatStage = $("float-stage"), floatSelf = $("float-self"), floatHint = $("float-hint");
   var callBar = $("call-bar"), callBarText = $("call-bar-text"), callMenu = $("call-menu");
   var viewer = $("viewer"), viewerImg = $("viewer-img");
-  var screens = { name: nameScreen, home: $("home"), groups: $("groups"), room: roomEl, chat: $("chat") };
+  var screens = { name: nameScreen, home: $("home"), groups: $("groups"), room: roomEl, chat: $("chat"), admin: $("admin") };
   var cur = "name";
   var nameReturn = "home";
   var groupsFrom = "home";
@@ -321,7 +375,6 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
   }
 
   var items = [];           // { ts, el, timeEl, rid, bid, mine, topic }
-  var byId = new Map();     // transport id -> record
   var byBody = new Map();   // body id -> record
 
   function cleanName(s) { return String(s == null ? "" : s).replace(/\s+/g, " ").trim().slice(0, 20); }
@@ -366,6 +419,7 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
     cur = name;
     Object.keys(screens).forEach(function (k) { screens[k].classList.toggle("hidden", k !== name); });
     if (name === "groups") startListPolling(); else stopListPolling();
+    if (name === "admin") startAdminPoll(); else stopAdminPoll();
     if (name !== "chat") closeCallMenu();
     if (name === "chat" && prev !== "chat") {
       scrollEnd();
@@ -382,67 +436,6 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
     if (on) homeStrip.textContent = "In call: " + callState.title + " - tap to return";
   }
 
-  // ---------- native bridge (Android) or page requests ----------
-  var native = (window.NativeRelay && typeof window.NativeRelay.publish === "function" &&
-                typeof window.NativeRelay.poll === "function") ? window.NativeRelay : null;
-  var nativeWaiting = {};
-  var nativeSeq = 0;
-  window.__nativeRelayDone = function (raw) {
-    var r = null;
-    try { r = typeof raw === "string" ? JSON.parse(raw) : raw; } catch (x) { return; }
-    if (!r || !nativeWaiting[r.id]) return;
-    var done = nativeWaiting[r.id];
-    delete nativeWaiting[r.id];
-    done(r);
-  };
-  function relayErrorText(status, text) {
-    var msg = "HTTP " + status;
-    try {
-      var j = JSON.parse(text);
-      if (j && typeof j.error === "string" && j.error) msg += ": " + j.error.slice(0, 120);
-    } catch (x) { /* not a JSON reply */ }
-    return msg;
-  }
-  function nativeRequest(send, timeoutMs) {
-    return new Promise(function (resolve, reject) {
-      nativeSeq += 1;
-      var id = "n" + nativeSeq;
-      var timer = setTimeout(function () {
-        delete nativeWaiting[id];
-        reject(new Error("no reply (timed out)"));
-      }, timeoutMs || NATIVE_TIMEOUT_MS);
-      nativeWaiting[id] = function (r) {
-        clearTimeout(timer);
-        if (r.error) { reject(new Error("no reply: " + r.error)); return; }
-        if (r.status < 200 || r.status >= 300) { reject(new Error(relayErrorText(r.status, r.body))); return; }
-        resolve(r.body || "");
-      };
-      try {
-        send(id);
-      } catch (e) {
-        clearTimeout(timer);
-        delete nativeWaiting[id];
-        reject(new Error("no reply: " + describe(e)));
-      }
-    });
-  }
-  function fetchText(url, init) {
-    return fetch(url, init).then(function (r) {
-      return r.text().then(function (t) {
-        if (!r.ok) throw new Error(relayErrorText(r.status, t));
-        return t;
-      });
-    }, function (e) {
-      throw new Error("no reply: " + describe(e));
-    });
-  }
-  function relayText(method, url, body) {
-    if (native) {
-      if (method === "POST") return nativeRequest(function (id) { native.publish(url, body, id); });
-      return nativeRequest(function (id) { native.poll(url, id); });
-    }
-    return fetchText(url, method === "POST" ? { method: "POST", body: body } : { method: "GET", cache: "no-store" });
-  }
 
   // ---------- name screen ----------
   function syncName() { nameGo.disabled = cleanName(nameInput.value) === ""; }
@@ -462,6 +455,7 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
     localStorage.setItem(NAME_KEY, n);
     updateHomeName();
     configureNotify(n);
+    helloNow();
     askNotifyOnce();
     show(nameReturn === "name" || !nameReturn ? "home" : nameReturn);
   }
@@ -556,7 +550,7 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
     if (!notifyBridge || typeof notifyBridge.configure !== "function") return;
     var nm = cleanName(name || myNameSaved);
     if (!nm) return;
-    try { notifyBridge.configure(CID, nm, PREFIX); } catch (x) { /* ignore */ }
+    try { notifyBridge.configure(SERVER_BASE, CID, nm); } catch (x) { /* ignore */ }
   }
   function askNotifyOnce(force) {
     if (!notifyBridge || typeof notifyBridge.askPermission !== "function") return;
@@ -585,303 +579,249 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
     return headsetOn() ? "Speaker: OFF (Earbuds)" : "Speaker: OFF";
   }
 
-  // ---------- MQTT 3.1.1 over WebSocket (small hand-written client) ----------
-  function mqStr(s) {
-    var b = enc.encode(s);
-    var o = new Uint8Array(b.length + 2);
-    o[0] = b.length >> 8;
-    o[1] = b.length & 255;
-    o.set(b, 2);
-    return o;
-  }
-  function mqVar(n) {
-    var out = [];
-    do {
-      var d = n % 128;
-      n = Math.floor(n / 128);
-      if (n > 0) d |= 128;
-      out.push(d);
-    } while (n > 0);
-    return out;
-  }
-  function mqPacket(type, flags, parts) {
-    var len = 0;
-    parts.forEach(function (p) { len += p.length; });
-    var head = [(type << 4) | flags].concat(mqVar(len));
-    var out = new Uint8Array(head.length + len);
-    out.set(head, 0);
-    var off = head.length;
-    parts.forEach(function (p) { out.set(p, off); off += p.length; });
-    return out;
-  }
-  // h: { onup(c), onmsg(topic, payload, retained), ondown(reason) }
-  function mqConnect(url, h) {
-    var c = { up: false, closed: false, lastRx: Date.now(), pid: 0, pend: {}, ws: null, idx: 0, attempt: false, gone: false };
-    var buf = new Uint8Array(0);
-    var connTimer = null, pingTimer = null, watchTimer = null;
-    var ws = null;
-    try { ws = new WebSocket(url, "mqtt"); } catch (e) { ws = null; }
-    c.ws = ws;
-    function stop(reason) {
-      if (c.closed) return;
-      c.closed = true;
-      c.up = false;
-      clearTimeout(connTimer);
-      clearInterval(pingTimer);
-      clearInterval(watchTimer);
-      Object.keys(c.pend).forEach(function (key) { clearTimeout(c.pend[key].t); c.pend[key].res(false); });
-      c.pend = {};
-      if (ws) { try { ws.close(); } catch (x) { /* already closed */ } }
-      h.ondown(reason);
-    }
-    c.close = function () { stop("closed"); };
-    c.send = function (bytes) {
-      if (!c.up || !ws || ws.readyState !== 1) return false;
-      try { ws.send(bytes); return true; } catch (x) { return false; }
-    };
-    c.publish = function (topic, payload, qos, retain, timeoutMs) {
-      return new Promise(function (resolve) {
-        if (!c.up) { resolve(false); return; }
-        var parts = [mqStr(topic)];
-        var pid = 0;
-        if (qos) {
-          c.pid = (c.pid % 65535) + 1;
-          pid = c.pid;
-          parts.push(new Uint8Array([pid >> 8, pid & 255]));
-        }
-        parts.push(payload);
-        var pkt = mqPacket(3, (qos ? 2 : 0) | (retain ? 1 : 0), parts);
-        if (!qos) { resolve(c.send(pkt)); return; }
-        var t = setTimeout(function () { delete c.pend[pid]; resolve(false); }, timeoutMs || MQ_PUB_MS);
-        c.pend[pid] = { res: resolve, t: t };
-        if (!c.send(pkt)) { clearTimeout(t); delete c.pend[pid]; resolve(false); }
-      });
-    };
-    function handle(type, flags, b) {
-      if (type === 2) { // CONNACK
-        if (c.up || b.length < 2 || b[1] !== 0) { stop("refused"); return; }
-        clearTimeout(connTimer);
-        c.up = true;
-        c.pid = (c.pid % 65535) + 1;
-        var sp = [new Uint8Array([c.pid >> 8, c.pid & 255])];
-        [PREFIX + "/chat/#", PREFIX + "/photo/#", PREFIX + "/room/#"].forEach(function (f) {
-          sp.push(mqStr(f));
-          sp.push(new Uint8Array([0]));
-        });
-        c.send(mqPacket(8, 2, sp));
-        pingTimer = setInterval(function () { c.send(new Uint8Array([192, 0])); }, MQ_PING_MS);
-        watchTimer = setInterval(function () { if (Date.now() - c.lastRx > MQ_DEAD_MS) stop("silent"); }, 5000);
-        h.onup(c);
-      } else if (type === 3) { // PUBLISH
-        var qos = (flags >> 1) & 3;
-        var retained = (flags & 1) === 1;
-        var tl = (b[0] << 8) | b[1];
-        var topic = dec.decode(b.subarray(2, 2 + tl));
-        var p = 2 + tl;
-        if (qos > 0) {
-          var pid = (b[p] << 8) | b[p + 1];
-          p += 2;
-          if (qos === 1) c.send(new Uint8Array([64, 2, pid >> 8, pid & 255]));
-        }
-        h.onmsg(topic, b.slice(p), retained);
-      } else if (type === 4) { // PUBACK
-        var id = (b[0] << 8) | b[1];
-        var pe = c.pend[id];
-        if (pe) { clearTimeout(pe.t); delete c.pend[id]; pe.res(true); }
-      }
-    }
-    function parse() {
-      while (!c.closed && buf.length >= 2) {
-        var i = 1, mult = 1, len = 0, b;
-        do {
-          if (i >= buf.length) return;
-          b = buf[i++];
-          len += (b & 127) * mult;
-          mult *= 128;
-        } while (b & 128);
-        if (buf.length < i + len) return;
-        var body = buf.subarray(i, i + len);
-        var type = buf[0] >> 4, flags = buf[0] & 15;
-        buf = buf.slice(i + len);
-        handle(type, flags, body);
-      }
-    }
-    if (!ws) { setTimeout(function () { stop("bad address"); }, 0); return c; }
-    ws.binaryType = "arraybuffer";
-    ws.onopen = function () {
-      connTimer = setTimeout(function () { stop("connect timeout"); }, MQ_CONNECT_MS);
-      ws.send(mqPacket(1, 0, [mqStr("MQTT"), new Uint8Array([4, 2, 0, 60]), mqStr("pn" + randomId())]));
-    };
-    ws.onmessage = function (ev) {
-      if (c.closed) return;
-      var add = new Uint8Array(ev.data);
-      var nb = new Uint8Array(buf.length + add.length);
-      nb.set(buf, 0);
-      nb.set(add, buf.length);
-      buf = nb;
-      c.lastRx = Date.now();
-      parse();
-    };
-    ws.onerror = function () { stop("socket error"); };
-    ws.onclose = function () { stop("socket closed"); };
-    return c;
-  }
-
-  // ---------- broker choice, failover and backup ----------
-  var mq = null;             // the live MQTT connection (up only)
-  var mqBackoff = 2000;
-  var reconnTimer = null, probeTimer = null, backupTimer = null, ntTimer = null;
-  var backupOn = false;
-  var ntBusy = false;
-  var ntSince = Math.floor(Date.now() / 1000) - 3600;
-  var ntSeen = new Set();
+  // ---------- connection to the PN ROOM server (one WebSocket) ----------
+  var SERVER_URL = SERVER_BASE.replace(/^https:/, "wss:").replace(/^http:/, "ws:") + "/ws";
+  var serverReady = SERVER_BASE.indexOf("REPLACE-WITH") < 0;
+  var ws = null, wsUp = false, wsTries = 0, wsTimer = null, pingTimer = null, lastIn = 0, epoch = 0;
+  var serverCounts = {};     // room key -> people in it (from the server)
+  var serverSkew = 0;        // server clock minus phone clock, from the welcome message
+  var outbox = [];           // chat messages not yet confirmed by the server
+  var isAdmin = false;
+  var admToken = "";
+  try { admToken = localStorage.getItem(ADM_KEY) || ""; } catch (x) { admToken = ""; }
+  var editing = null;        // message being edited (own text message)
 
   function updateStatus() {
     var t;
-    if (mq && mq.up) t = mq.idx === 0 ? "Online (MQTT)" : "Online (backup)";
-    else if (backupOn) t = "Online (backup)";
+    if (!serverReady) t = "Server not set up yet";
+    else if (wsUp) t = "Online";
+    else if (wsTries > 0) t = "Reconnecting...";
     else t = "Connecting...";
     setStatus(t);
-    updateDebugAll();
-  }
-  function updateDebugAll() {
     if (callState) updateDebug(callState);
   }
-  function mqDial(i, probe) {
-    var c = mqConnect(BROKERS[i], {
-      onup: function () { adopt(c); },
-      onmsg: onMqMsg,
-      ondown: function (reason) { lost(c, reason); }
-    });
-    c.idx = i;
-    c.attempt = !probe;
+  function sendRaw(obj) {
+    if (!ws || !wsUp) return false;
+    try { ws.send(JSON.stringify(obj)); return true; } catch (x) { return false; }
   }
-  function adopt(c) {
-    var old = mq;
-    mq = c;
-    c.attempt = false;
-    clearTimeout(reconnTimer);
-    clearTimeout(backupTimer);
-    clearTimeout(probeTimer);
-    stopBackup();
-    mqBackoff = 2000;
-    if (old && old !== c) old.close();
-    if (c.idx !== 0) probeTimer = setTimeout(probePrimary, PROBE_MS);
-    updateStatus();
-    // in a call: announce again right away on the live broker so others do not wait for the next hello
-    if (callState && !callState.leaving) sendHello(callState);
+  function wsSend(obj) {
+    return sendRaw(obj) ? Promise.resolve() : Promise.reject(new Error("not connected"));
   }
-  function probePrimary() {
-    if (!mq || mq.idx === 0) return;
-    mqDial(0, true);
-    probeTimer = setTimeout(probePrimary, PROBE_MS);
+  function helloNow() {
+    sendRaw({ t: "hello", id: CID, name: myName || myNameSaved || "Guest", admtok: admToken });
   }
-  function nextDial(fromIdx) {
-    if (mq) return;
-    var next = (fromIdx + 1) % BROKERS.length;
-    var wait = 400;
-    if (next === 0) { wait = mqBackoff; mqBackoff = Math.min(mqBackoff * 2, 30000); }
-    clearTimeout(reconnTimer);
-    reconnTimer = setTimeout(function () { if (!mq) mqDial(next, false); }, wait);
-  }
-  function lost(c) {
-    if (c.gone) return;
-    c.gone = true;
-    if (c === mq) {
-      mq = null;
-      clearTimeout(probeTimer);
+  function wsConnect() {
+    if (!serverReady || ws) { updateStatus(); return; }
+    var sock;
+    try { sock = new WebSocket(SERVER_URL); } catch (x) { scheduleReconnect(); return; }
+    ws = sock;
+    sock.onopen = function () {
+      wsUp = true; wsTries = 0; lastIn = Date.now(); epoch += 1;
+      helloNow();
+      clearInterval(pingTimer);
+      pingTimer = setInterval(function () {
+        if (Date.now() - lastIn > DEAD_MS) { try { sock.close(); } catch (x) { /* ignore */ } return; }
+        sendRaw({ t: "ping" });
+      }, PING_MS);
       updateStatus();
-      armBackup();
-      nextDial(c.idx);
-    } else if (c.attempt && !mq) {
-      nextDial(c.idx);
-    }
+    };
+    sock.onmessage = function (ev) {
+      lastIn = Date.now();
+      var m = null;
+      try { m = JSON.parse(ev.data); } catch (x) { return; }
+      onServer(m);
+    };
+    sock.onerror = function () { try { sock.close(); } catch (x) { /* ignore */ } };
+    sock.onclose = function () {
+      if (ws !== sock) return;
+      ws = null; wsUp = false;
+      clearInterval(pingTimer);
+      updateStatus();
+      scheduleReconnect();
+    };
   }
-  function armBackup() {
-    clearTimeout(backupTimer);
-    backupTimer = setTimeout(startBackup, BACKUP_AFTER_MS);
-  }
-  function startBackup() {
-    if ((mq && mq.up) || backupOn) return;
-    backupOn = true;
-    clearInterval(ntTimer);
-    ntTimer = setInterval(ntTick, POLL_MS);
-    ntTick();
+  function scheduleReconnect() {
+    wsTries += 1;
+    var wait = Math.min(15000, 1000 * Math.pow(2, Math.min(wsTries - 1, 4)));
+    clearTimeout(wsTimer);
+    wsTimer = setTimeout(wsConnect, wait);
     updateStatus();
   }
-  function stopBackup() {
-    if (!backupOn) return;
-    backupOn = false;
-    clearInterval(ntTimer);
-    ntTimer = null;
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden && !ws && serverReady) wsConnect();
+  });
+
+  function onServer(m) {
+    if (!m || typeof m.t !== "string") return;
+    if (m.t === "welcome") {
+      isAdmin = !!m.admin;
+      if (!isAdmin && admToken) { admToken = ""; try { localStorage.removeItem(ADM_KEY); } catch (x) { /* ignore */ } }
+      if (typeof m.now === "number") serverSkew = m.now - Date.now();
+      serverCounts = m.counts || {};
+      renderOcc();
+      items.slice().forEach(function (rec) { if (!rec.pend) dropRecord(rec); });   // the server history replaces what is on screen
+      (m.hist || []).forEach(function (v) { ingestServer(v); });
+      if (callState) sendRaw({ t: "join", room: callState.topic });
+      flushOut();
+    } else if (m.t === "ack") {
+      ackOut(m.id);
+    } else if (m.t === "chat") {
+      if (m.m) ingestServer(m.m);
+    } else if (m.t === "edit") {
+      var old = byBody.get(m.id);
+      if (old && !old.pend) dropRecord(old);
+      if (m.m) ingestServer(m.m);
+    } else if (m.t === "del") {
+      var gone = byBody.get(m.id);
+      if (gone) dropRecord(gone);
+      if (cur === "admin") requestAdminList();
+    } else if (m.t === "counts") {
+      serverCounts = m.c || {};
+      renderOcc();
+    } else if (m.t === "rm") {
+      if (typeof m.room === "string" && typeof m.d === "string") roomIn(m.room, m.d, Date.now());
+    } else if (m.t === "admin_ok") {
+      if (typeof m.token === "string" && /^[a-f0-9]{64}$/.test(m.token)) {
+        admToken = m.token;
+        try { localStorage.setItem(ADM_KEY, admToken); } catch (x) { /* ignore */ }
+        isAdmin = true;
+        adminLogin.classList.add("hidden");
+        adminCode.value = "";
+        show("admin");
+      }
+    } else if (m.t === "admin_no") {
+      adminMsg.textContent = m.why === "wait" ? "Too many tries. Wait 15 minutes."
+        : (m.why === "notset" ? "Admin is not set up on the server yet." : "Wrong code. Try again.");
+    } else if (m.t === "adm_list") {
+      renderAdmin(Array.isArray(m.items) ? m.items : []);
+    } else if (m.t === "err") {
+      if (m.code === "slow") showToast("Too many messages. Wait a moment.");
+      else if (m.code === "long") showToast("That message is too long.");
+      else if (m.code === "img") showToast("That photo is too large.");
+      else if (m.code === "forbidden") showToast("You can only change your own messages.");
+    }
   }
-  // backup poll: one request for the chat topic and all room topics
-  function ntTick() {
-    if (ntBusy || !backupOn) return;
-    ntBusy = true;
-    var now = Math.floor(Date.now() / 1000);
-    relayText("GET", "https://ntfy.sh/" + NT_TOPICS.join(",") + "/json?poll=1&since=" + ntSince).then(function (text) {
-      String(text).split("\n").forEach(function (line) {
-        if (!line.trim()) return;
-        var ev;
-        try { ev = JSON.parse(line); } catch (x) { return; }
-        if (!ev || ev.event !== "message" || !ev.id || typeof ev.message !== "string") return;
-        if (ntSeen.has(ev.id)) return;
-        ntSeen.add(ev.id);
-        if (ntSeen.size > 800) ntSeen.delete(ntSeen.values().next().value);
-        var t = String(ev.topic || "");
-        if (t === NT_PREFIX + "chat") {
-          var body;
-          try { body = JSON.parse(ev.message); } catch (x) { return; }
-          ingest("n:" + ev.id, Number(body && body.ts) || 0, body, false);
-        } else if (t.indexOf(NT_PREFIX) === 0) {
-          roomIn(t.slice(NT_PREFIX.length), ev.message, (Number(ev.time) || 0) * 1000, "n:" + ev.id);
-        }
-      });
-      ntSince = now - 2;
-    }).catch(function (err) {
-      logLine("Backup check: " + describe(err));
-    }).then(function () { ntBusy = false; });
+
+  // ---- outgoing messages: sent once per connection, cleared by the server's ack ----
+  function sendOut(rec, frame, onAck) {
+    var id = frame.m.id;
+    outbox.push({ id: id, frame: frame, onAck: onAck, epoch: 0 });
+    setTimeout(function () {
+      var still = outbox.some(function (o) { return o.id === id; });
+      if (still && rec && rec.el) {
+        rec.el.classList.add("failed");
+        showToast("Not sent yet. It will go when the connection is back.");
+      }
+    }, ACK_MS);
+    flushOut();
   }
-  // publishes one chat text on the backup relay
-  function ntfyChat(body) {
-    return relayText("POST", "https://ntfy.sh/" + NT_PREFIX + "chat", JSON.stringify(body)).then(function (t) {
-      var j;
-      try { j = JSON.parse(t); } catch (x) { throw new Error("bad reply from relay"); }
-      if (!j || !j.id) throw new Error("reply had no message id");
-      return { rid: "n:" + j.id };
+  function flushOut() {
+    if (!wsUp) return;
+    outbox.forEach(function (o) {
+      if (o.epoch !== epoch) { o.epoch = epoch; sendRaw(o.frame); }
     });
   }
-
-  // incoming MQTT messages
-  function onMqMsg(topic, payload) {
-    var text = dec.decode(payload);
-    if (topic.indexOf(PREFIX + "/chat/") === 0 || topic.indexOf(PREFIX + "/photo/") === 0) {
-      onChatText(topic, text);
-    } else if (topic.indexOf(PREFIX + "/room/") === 0) {
-      roomIn(topic.slice(PREFIX.length + 6), text, Date.now(), "");
+  function ackOut(id) {
+    var o = null;
+    for (var i = 0; i < outbox.length; i++) {
+      if (outbox[i].id === id) { o = outbox[i]; outbox.splice(i, 1); break; }
     }
-  }
-  function onChatText(rid, text) {
-    if (!text) return;   // an empty retained message clears an old one
-    var body;
-    try { body = JSON.parse(text); } catch (x) { return; }
-    ingest(rid, Number(body && body.ts) || 0, body, false);
+    var rec = byBody.get(id);
+    if (rec) {
+      rec.pend = false;
+      rec.el.classList.remove("pending");
+      rec.el.classList.remove("failed");
+    }
+    if (o && o.onAck) o.onAck();
   }
 
+  // ---- room counts (the server counts everyone in each room) ----
+  function countOf(key) { return serverCounts[key] || 0; }
+
+  // ---- publish a room message through the server relay ----
+  function publishTo(key, obj) {
+    obj.w = Date.now();
+    return wsSend({ t: "rm", room: key, d: JSON.stringify(obj) });
+  }
+
+  // ---- admin: hidden login, list with IDs, delete for everyone ----
+  var adminLogin = $("admin-login"), adminCode = $("admin-code"), adminMsg = $("admin-msg");
+  var adminList = $("admin-list"), adminStatus = $("admin-status");
+  var adminTimer = null;
+  function openAdminLogin() {
+    if (!serverReady) { showToast("Server not set up yet."); return; }
+    if (isAdmin && wsUp) { show("admin"); return; }
+    if (!wsUp) { showToast("Not connected yet. Try again in a moment."); return; }
+    adminCode.value = "";
+    adminMsg.textContent = "";
+    adminLogin.classList.remove("hidden");
+    adminCode.focus();
+  }
+  function adminSubmit() {
+    var code = adminCode.value;
+    adminCode.value = "";
+    if (!code) return;
+    adminMsg.textContent = "Checking...";
+    if (!sendRaw({ t: "admin", code: code })) adminMsg.textContent = "Not connected yet. Try again.";
+  }
+  function requestAdminList() {
+    if (cur === "admin") sendRaw({ t: "adm_list" });
+  }
+  function startAdminPoll() {
+    if (!adminTimer) adminTimer = setInterval(requestAdminList, ADMIN_POLL_MS);
+    requestAdminList();
+  }
+  function stopAdminPoll() {
+    if (adminTimer) { clearInterval(adminTimer); adminTimer = null; }
+  }
+  function renderAdmin(items) {
+    adminList.textContent = "";
+    var gone = items.filter(function (it) { return it.deleted; }).length;
+    adminStatus.textContent = items.length + " messages (" + gone + " deleted)";
+    items.forEach(function (it) {
+      var row = el("div", "adm-row" + (it.deleted ? " gone" : ""));
+      var head = el("div", "adm-head");
+      head.appendChild(el("span", "adm-name", cleanName(it.name) || "Anon"));
+      head.appendChild(el("span", "adm-id", "ID " + String(it.sid || "")));
+      head.appendChild(el("span", "adm-time", new Date(Number(it.ts) || 0).toLocaleString()));
+      row.appendChild(head);
+      if (it.deleted) row.appendChild(el("span", "adm-tag", "deleted"));
+      else if (it.edited) row.appendChild(el("span", "adm-tag ed", "edited"));
+      if (it.kind === "img" && typeof it.body === "string" && it.body) {
+        var im = el("img", "adm-img");
+        im.alt = "Photo";
+        im.src = validImg(it.body) || "";
+        row.appendChild(im);
+      } else {
+        row.appendChild(el("div", "adm-txt", String(it.body || "")));
+      }
+      if (!it.deleted) {
+        var db = el("button", "", "Delete for everyone");
+        db.type = "button";
+        db.addEventListener("click", function () {
+          if (!sendRaw({ t: "del", id: it.id })) { showToast("Not connected yet."); return; }
+          setTimeout(requestAdminList, 400);
+        });
+        row.appendChild(db);
+      }
+      adminList.appendChild(row);
+    });
+    if (!items.length) adminList.appendChild(el("div", "pnote", "No messages."));
+  }
+  $("admin-go").addEventListener("click", adminSubmit);
+  $("admin-cancel").addEventListener("click", function () { adminLogin.classList.add("hidden"); adminCode.value = ""; });
+  adminCode.addEventListener("keydown", function (e) { if (e.key === "Enter") adminSubmit(); });
+  $("admin-back").addEventListener("click", function () { show("home"); });
+  $("admin-refresh").addEventListener("click", requestAdminList);
+  var titleTaps = 0, titleTapAt = 0;
+  $("home-title").addEventListener("click", function () {
+    var now = Date.now();
+    if (now - titleTapAt > ADMIN_TAP_GAP) titleTaps = 0;
+    titleTapAt = now;
+    titleTaps += 1;
+    if (titleTaps >= ADMIN_TAPS) { titleTaps = 0; openAdminLogin(); }
+  });
   // ---------- chat: messages ----------
-  function confirmRecord(rec, rid, tsMs) {
-    if (rid) {
-      rec.rid = rid;
-      byId.set(rid, rec);
-      if (rid.indexOf(PREFIX + "/") === 0) rec.topic = rid;
-    }
-    if (tsMs) { rec.ts = tsMs; rec.timeEl.textContent = hhmm(tsMs); }
-    rec.el.classList.remove("pending");
-  }
-  function validPhoto(p) {
-    return (typeof p === "string" && p.length < 300 && p.indexOf(ATT_PREFIX) === 0) ? p : "";
-  }
   function validImg(s) {
     return (typeof s === "string" && s.length < 400000 && s.indexOf("data:image/jpeg;base64,") === 0) ? s : "";
   }
@@ -900,17 +840,16 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
     });
     tx.appendChild(img);
   }
-  // Adds a message once. Dedupes by transport id and by the id inside the body.
-  function ingest(rid, tsMs, body, pending) {
+  // Adds one message once, keyed by its id. pending = our own message, not yet confirmed by the server.
+  function ingest(tsMs, body, pending) {
     if (!body || typeof body !== "object") return null;
     var text = typeof body.text === "string" ? body.text : "";
-    var photo = validPhoto(body.p) || validImg(body.img);
+    var photo = validImg(body.img);
     if (!photo && !text) return null;
     var bid = typeof body.id === "string" ? body.id : "";
-    if (rid && byId.has(rid)) return byId.get(rid);
     if (bid && byBody.has(bid)) {
       var ex = byBody.get(bid);
-      if (!pending && rid) confirmRecord(ex, rid, 0);
+      if (!pending && ex.pend) { ex.pend = false; ex.el.classList.remove("pending"); ex.el.classList.remove("failed"); }
       return ex;
     }
     var ts = Number(tsMs) || Date.now();
@@ -927,23 +866,75 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
     div.appendChild(meta);
     div.appendChild(tx);
     var stick = mine || nearBottom();
-    var rec = { ts: ts, el: div, timeEl: tm, rid: "", bid: bid, mine: mine, topic: "" };
+    var rec = { ts: ts, el: div, timeEl: tm, tx: tx, bid: bid, name: name, text: text, mine: mine, pend: !!pending, photo: !!photo, eb: null };
+    if (mine) addOwnActions(rec);
     items.push(rec);
     list.appendChild(div);
     if (bid) byBody.set(bid, rec);
-    if (rid) confirmRecord(rec, rid, 0);
     updateEmpty();
     if (stick) scrollEnd();
     return rec;
   }
-  // removes anything older than 1 hour; clears our own retained copy on the server (best effort)
+  // A message as the server sends it. The server's clock is converted to the phone's clock.
+  function ingestServer(m) {
+    if (!m || typeof m !== "object") return null;
+    var body = { id: m.id, name: m.name, text: m.text, img: m.img, c: m.own ? CID : "" };
+    return ingest(Number(m.ts) - serverSkew, body, false);
+  }
+  // Edit and Delete buttons on our own messages, shown when the message is tapped.
+  function addOwnActions(rec) {
+    var acts = el("div", "acts");
+    if (!rec.photo) {
+      var eb = el("button", "act-edit", "Edit");
+      eb.type = "button";
+      eb.addEventListener("click", function (e) { e.stopPropagation(); startEdit(rec); });
+      acts.appendChild(eb);
+      rec.eb = eb;
+    }
+    var db = el("button", "act-del", "Delete");
+    db.type = "button";
+    var armed = false, armT = null;
+    db.addEventListener("click", function (e) {
+      e.stopPropagation();
+      if (!armed) {
+        armed = true;
+        db.textContent = "Tap again";
+        armT = setTimeout(function () { armed = false; db.textContent = "Delete"; }, 3000);
+        return;
+      }
+      clearTimeout(armT);
+      deleteOwn(rec);
+    });
+    acts.appendChild(db);
+    rec.el.appendChild(acts);
+    rec.el.addEventListener("click", function (e) {
+      if (e.target && e.target.tagName === "IMG") return;
+      if (!rec.pend) rec.el.classList.toggle("sel");
+    });
+  }
+  function deleteOwn(rec) {
+    if (rec.pend) { showToast("Wait until it is sent."); return; }
+    if (!sendRaw({ t: "del", id: rec.bid })) { showToast("Not connected yet. Try again in a moment."); return; }
+    dropRecord(rec);
+  }
+  function startEdit(rec) {
+    if (rec.pend) { showToast("Wait until it is sent."); return; }
+    if (rec.photo) return;
+    editing = rec;
+    inp.value = rec.text;
+    sendBtn.textContent = "Save";
+    inp.focus();
+  }
+  function stopEdit() {
+    editing = null;
+    sendBtn.textContent = "Send";
+  }
+  // removes anything older than 1 hour from the screen (the server keeps its own copy and purges it)
   function prune() {
     var now = Date.now();
     items = items.filter(function (rec) {
-      if (now - rec.ts < HOUR_MS) return true;
-      if (rec.mine && rec.topic && mq && mq.up) mq.publish(rec.topic, new Uint8Array(0), 1, true, 5000);
+      if (rec.pend || now - rec.ts < HOUR_MS) return true;
       rec.el.remove();
-      if (rec.rid) byId.delete(rec.rid);
       if (rec.bid) byBody.delete(rec.bid);
       return false;
     });
@@ -954,56 +945,52 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
 
   // ---- sending: back to back, no wait; long texts are split in order ----
   var lastSend = { text: "", at: 0 };
-  var sendChain = Promise.resolve();
-  function splitParts(text, backup) {
-    var out = [], cur2 = "", chars = 0, bytes = 0;
+  function splitParts(text) {
+    var out = [], part = "", units = 0;
     Array.from(text).forEach(function (ch) {
-      var b = backup ? utf8Len(JSON.stringify(ch).slice(1, -1)) : 0;
-      if (chars >= PART_CHARS || (backup && bytes + b > BACKUP_PART_BYTES)) {
-        out.push(cur2);
-        cur2 = "";
-        chars = 0;
-        bytes = 0;
-      }
-      cur2 += ch;
-      chars += 1;
-      bytes += b;
+      if (units + ch.length > PART_CHARS) { out.push(part); part = ""; units = 0; }
+      part += ch;
+      units += ch.length;
     });
-    out.push(cur2);
+    out.push(part);
     return out;
-  }
-  function sendPart(rec, body) {
-    var json = JSON.stringify(body);
-    var topic = PREFIX + "/chat/" + body.ts + "-" + CID;
-    var first = (mq && mq.up) ? mq.publish(topic, enc.encode(json), 1, true, MQ_PUB_MS) : Promise.resolve(false);
-    return first.then(function (ok) {
-      if (ok) return { rid: topic };
-      return ntfyChat(body);
-    }).then(function (r) {
-      confirmRecord(rec, r.rid, body.ts);
-    }, function () {
-      rec.el.classList.add("failed");
-      showToast("Not sent. Check the connection and try again.");
-    });
   }
   function sendText() {
     if (!myName) { openNameScreen(); return; }
     var text = inp.value.trim();
+    if (editing) {
+      var old = editing;
+      stopEdit();
+      inp.value = "";
+      if (text) editMessage(old, text);
+      inp.focus();
+      return;
+    }
     if (!text) return;
     var now = Date.now();
     if (text === lastSend.text && now - lastSend.at < DUP_MS) { inp.value = ""; return; }
     lastSend = { text: text, at: now };
     inp.value = "";
     inp.focus();
-    var parts = splitParts(text, !(mq && mq.up));
+    var parts = splitParts(text);
     var base = Date.now();
     parts.forEach(function (part, i) {
       var body = { name: myName, text: part, id: randomId(), ts: base + i, c: CID };
-      var rec = ingest("", body.ts, body, true);
+      var rec = ingest(body.ts, body, true);
       if (!rec) return;
-      sendChain = sendChain.then(function () { return sendPart(rec, body); });
+      sendOut(rec, { t: "chat", m: { id: body.id, name: myName, ts: body.ts, text: part } }, null);
     });
     scrollEnd();
+  }
+  // Edit = the server replaces the old copy (kept for the admin) with a new one.
+  function editMessage(rec, text) {
+    if (rec.pend) { showToast("Wait until it is sent."); return; }
+    if (!wsUp) { showToast("Not connected yet. Try again in a moment."); return; }
+    var nid = randomId();
+    var ts = rec.ts;
+    sendRaw({ t: "edit", id: rec.bid, nid: nid, text: text });
+    dropRecord(rec);
+    ingest(ts, { id: nid, name: myName, text: text, c: CID }, false);
   }
   // Pressing Send or Photo must not move focus away from the text box (that closes the keyboard).
   function keepFocus(e) { e.preventDefault(); }
@@ -1015,7 +1002,7 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
   inp.addEventListener("focus", function () { setTimeout(scrollEnd, 300); });
   form.addEventListener("submit", function (e) { e.preventDefault(); sendText(); });
 
-  // ---- photos: pick from the gallery, shrink in the page, then MQTT (retained) or the backup relay ----
+  // ---- photos: pick from the gallery, shrink in the page, then send through the server ----
   photoBtn.addEventListener("click", function () {
     if (!myName) { openNameScreen(); return; }
     photoFile.click();
@@ -1093,30 +1080,6 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
       fr.readAsDataURL(blob);
     });
   }
-  function photoUrlFrom(text) {
-    var j = null;
-    try { j = JSON.parse(text); } catch (x) { j = null; }
-    var url = j && j.attachment && typeof j.attachment.url === "string" ? j.attachment.url : "";
-    if (url.indexOf(ATT_PREFIX) !== 0) throw new Error("no picture link");
-    return url;
-  }
-  // backup path only: the picture goes up as an attachment on the backup relay
-  function uploadPhoto(blob) {
-    var target = "https://ntfy.sh/" + NT_PREFIX + "chat";
-    if (native && typeof native.publishPhoto === "function") {
-      return readBase64(blob).then(function (b64) {
-        return nativeRequest(function (id) { native.publishPhoto(target, b64, id); }, PHOTO_TIMEOUT_MS);
-      }).then(photoUrlFrom);
-    }
-    return fetch(target, { method: "PUT", body: blob, headers: { "Filename": "photo.jpg" } }).then(function (r) {
-      return r.text().then(function (t) {
-        if (!r.ok) throw new Error(relayErrorText(r.status, t));
-        return t;
-      });
-    }, function (e) {
-      throw new Error("no reply: " + describe(e));
-    }).then(photoUrlFrom);
-  }
   function photoReason(err) {
     var m = describe(err);
     if (/too large/.test(m)) return "the picture is too large";
@@ -1139,29 +1102,19 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
   function sendPhoto(file) {
     if (!myName) { openNameScreen(); return; }
     var ts = Date.now();
-    var body = { name: myName, text: "", ts: ts, id: randomId(), c: CID };
-    var placeholder = Object.assign({}, body, { text: "Sending photo..." });
-    var rec = ingest("", ts, placeholder, true);
+    var id = randomId();
+    var rec = ingest(ts, { name: myName, text: "Sending photo...", id: id, c: CID }, true);
     scrollEnd();
     if (!rec) return;
     prepPhoto(file).then(function (blob) {
-      return readBase64(blob).then(function (b64) {
-        var topic = PREFIX + "/photo/" + ts + "-" + CID;
-        var img = "data:image/jpeg;base64," + b64;
-        var pb = Object.assign({}, body, { img: img });
-        var up = (mq && mq.up) ? mq.publish(topic, enc.encode(JSON.stringify(pb)), 1, true, MQ_PHOTO_MS) : Promise.resolve(false);
-        return up.then(function (ok) {
-          if (ok) return { url: img, rid: topic };
-          return uploadPhoto(blob).then(function (url) {
-            return ntfyChat(Object.assign({}, body, { p: url })).then(function (r) {
-              return { url: url, rid: r.rid };
-            });
-          });
-        });
+      return readBase64(blob);
+    }).then(function (b64) {
+      var img = "data:image/jpeg;base64," + b64;
+      sendOut(rec, { t: "chat", m: { id: id, name: myName, ts: ts, img: img } }, function () {
+        rec.photo = true;
+        if (rec.eb) { rec.eb.remove(); rec.eb = null; }
+        fillBody(rec.tx, "", img);
       });
-    }).then(function (r) {
-      fillBody(rec.el.querySelector(".txt"), "", r.url);
-      confirmRecord(rec, r.rid, ts);
     }).catch(function (err) {
       dropPhoto(rec, photoReason(err));
     });
@@ -1192,15 +1145,7 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
     if (!nativeAudio) return false;
     try { nativeAudio.setSpeaker(!!on); return true; } catch (x) { return false; }
   }
-  // ---- room lists: presence comes from the always-on room subscription (MQTT) or the backup poll ----
-  var presence = {};   // room key -> Map(id -> { when, name })
-  function countOf(key) {
-    var m = presence[key];
-    if (!m) return 0;
-    var now = Date.now(), n = 0;
-    m.forEach(function (p, id) { if (now - p.when < STALE_MS) n += 1; else m.delete(id); });
-    return n;
-  }
+  // ---- room counts: the server counts people in each room (see the connection block) ----
   function roomError(t) {
     roomErr.textContent = t;
     roomErr.classList.toggle("hidden", !t);
@@ -1245,17 +1190,6 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
     if (listTimer) { clearInterval(listTimer); listTimer = null; }
   }
 
-  // ---- publish a room message: MQTT (not retained) when up, backup relay otherwise ----
-  function publishTo(key, obj) {
-    obj.w = Date.now();
-    var text = JSON.stringify(obj);
-    if (mq && mq.up) {
-      return mq.publish(PREFIX + "/room/" + key, enc.encode(text), 0, false).then(function (ok) {
-        if (!ok) throw new Error("not sent");
-      });
-    }
-    return relayText("POST", "https://ntfy.sh/" + NT_PREFIX + key, text).then(noop);
-  }
   function sendHello(r) {
     publishTo(r.topic, { t: "hello", f: r.myId, n: r.myName, j: r.joinedAt }).catch(function (e) {
       roomError(friendly(e));
@@ -1275,7 +1209,7 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
     return chain;
   }
 
-  // every room message (MQTT or backup) comes through here; presence is kept for all rooms
+  // every room message from the server comes through here; presence is kept for all rooms
   function roomIn(key, text, whenMs) {
     if (!text || typeof text !== "string") return;
     var msg;
@@ -1283,11 +1217,6 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
     if (!msg || typeof msg.f !== "string") return;
     var when = Number(msg.w) || whenMs || Date.now();
     if (Date.now() - when > STALE_MS) return;          // old replay
-    if (msg.t === "hello" || msg.t === "bye") {
-      if (!presence[key]) presence[key] = new Map();
-      if (msg.t === "hello") presence[key].set(msg.f, { when: Date.now(), name: cleanName(msg.n) });
-      else presence[key].delete(msg.f);
-    }
     var r = callState;
     if (!r || r.leaving || r.topic !== key || msg.f === r.myId) return;
     if (r.seen.has(text)) return;
@@ -1297,7 +1226,7 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
       if (typeof msg.j !== "number") return;
       var name = cleanName(msg.n) || "Guest";
       var m = r.members.get(msg.f);
-      if (!m) m = ensureMember(r, msg.f, name, msg.j);
+      if (!m) { m = ensureMember(r, msg.f, name, msg.j); sendHello(r); }   // new person: answer at once so they see us too
       m.name = name;
       m.joinedAt = msg.j;
       m.lastSeen = Date.now();
@@ -1345,6 +1274,7 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
     };
     callState = r;
     r.me = newMember(r.myId, r.myName, now, true);
+    sendRaw({ t: "join", room: r.topic });
     r.me.stream = stream;
     buildMemberEl(r, r.me);
     if (r.me.videoEl) {
@@ -1384,7 +1314,7 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
       var ice = m.pc ? m.pc.iceConnectionState : "no link";
       return m.name + ": " + ice + ", audio " + (hasAudio(m) ? "yes" : "no") + ", video " + (hasVideo(m) ? "yes" : "no");
     });
-    var link = (mq && mq.up) || backupOn ? "Live" : "Reconnecting";
+    var link = wsUp ? "Live" : "Reconnecting";
     roomStatus.textContent = link + (parts.length ? " | " + parts.join("; ") : " | Waiting for others") +
       (r.noCamera ? " | no camera" : "");
   }
@@ -1413,6 +1343,7 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
     if (!r || r.leaving) return;
     r.leaving = true;
     publishTo(r.topic, { t: "bye", f: r.myId }).catch(noop); // others drop us after a short wait if this fails
+    sendRaw({ t: "leave", room: r.topic });
     clearInterval(r.helloTimer);
     clearInterval(r.tickTimer);
     clearInterval(r.routeTimer);
@@ -1955,9 +1886,7 @@ form{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:8px 10px;p
   updateNotifyBtn();
   if (myNameSaved) configureNotify(myNameSaved);
   openNameScreen();
-  // MQTT first; the backup relay starts by itself if no broker is up after BACKUP_AFTER_MS
-  armBackup();
-  mqDial(0, false);
+  wsConnect();
   updateStatus();
 })();
 </script>

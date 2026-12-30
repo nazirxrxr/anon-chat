@@ -11,6 +11,7 @@ import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
 import android.os.IBinder;
+import android.util.Base64;
 
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -22,8 +23,11 @@ import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.util.HashSet;
+import java.util.Locale;
 import java.util.Set;
 
 import javax.net.ssl.SSLParameters;
@@ -31,9 +35,9 @@ import javax.net.ssl.SSLSocket;
 import javax.net.ssl.SSLSocketFactory;
 
 /**
- * Keeps a connection to the chat broker while the app is in the background and shows a
- * notification for each new chat message or photo. Small hand-written MQTT 3.1.1 client over TLS.
- * It only reads; the chat page does all publishing.
+ * Keeps a connection to the PN ROOM chat server while the app is in the background and shows a
+ * notification for each new chat message or photo from someone else. Small hand-written
+ * WebSocket client over TLS. It only listens; the chat page does all sending.
  */
 public class ChatService extends Service {
 
@@ -41,29 +45,53 @@ public class ChatService extends Service {
     private static final String CHANNEL_RUN = "pnroom_running";
     private static final String CHANNEL_MSG = "chat_messages";
     private static final int NOTE_RUN = 1;
-    // the same public brokers as the page, on their TLS port
-    private static final String[] HOSTS = {"broker.hivemq.com", "broker.emqx.io"};
-    private static final int TLS_PORT = 8883;
     private static final int CONNECT_TIMEOUT_MS = 10000;
     private static final long PING_MS = 25000L;
-    private static final long DEAD_MS = 90000L;
-    private static final long MAX_AGE_MS = 120000L;
+    // the server answers every ping, so silence for this long means the link is dead
+    private static final long DEAD_MS = 70000L;
     private static final long MAX_BACKOFF_MS = 60000L;
-    private static final int MAX_PACKET = 4 * 1024 * 1024;
+    private static final int MAX_FRAME = 4 * 1024 * 1024;
+    private static final String WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+    private static final String SERVER_RE = "https://[A-Za-z0-9.-]+(:\\d+)?";
 
     private volatile boolean running = false;
     private volatile String cid = "";
-    private volatile String prefix = "";
+    private volatile String myName = "";
+    private volatile String server = "";
     private volatile long lastRx = 0L;
-    private volatile long startedAt = 0L;
-    private volatile SSLSocket sock = null;
+    private volatile Socket sock = null;
     private final Set<String> seen = new HashSet<>();
+    private final SecureRandom rnd = new SecureRandom();
+    private Thread worker = null;
+
+    /** The server address: the one in assets/config.json (single place to change), else the one the page saved. */
+    static String serverOf(Context c) {
+        String fromAssets = serverFromAssets(c);
+        if (!fromAssets.isEmpty()) return fromAssets;
+        String saved = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("server", "");
+        return saved.matches(SERVER_RE) ? saved : "";
+    }
+
+    static String serverFromAssets(Context c) {
+        try (InputStream in = c.getAssets().open("config.json")) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[1024];
+            int n;
+            while ((n = in.read(buf)) != -1) {
+                out.write(buf, 0, n);
+            }
+            String v = new JSONObject(new String(out.toByteArray(), StandardCharsets.UTF_8)).optString("server", "");
+            return v.matches(SERVER_RE) ? v : "";
+        } catch (Exception e) {
+            return "";
+        }
+    }
 
     /** Starts the service when notifications are on and the chat has been joined. */
     static void apply(Context c) {
         SharedPreferences p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         boolean on = p.getBoolean("notify", true);
-        boolean configured = p.getString("cid", "").length() > 0 && p.getString("prefix", "").length() > 0;
+        boolean configured = p.getString("cid", "").length() > 0 && serverOf(c).length() > 0;
         Intent i = new Intent(c, ChatService.class);
         if (on && configured) {
             try {
@@ -84,18 +112,17 @@ public class ChatService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
         cid = p.getString("cid", "");
-        prefix = p.getString("prefix", "");
+        myName = p.getString("name", "");
+        server = serverOf(this);
         boolean on = p.getBoolean("notify", true);
         makeChannels();
         startForegroundCompat(runningNotification());
-        if (!on || cid.isEmpty() || prefix.isEmpty()) {
+        if (!on || cid.isEmpty() || server.isEmpty()) {
             stopSelf();
             return START_NOT_STICKY;
         }
-        // only messages sent after this start are shown
-        startedAt = System.currentTimeMillis();
         if (worker != null && worker.isAlive()) {
-            // settings may have changed: reconnect with the new values
+            // settings may have changed: the loop reads them again on the next connection
             closeQuietly(sock);
             return START_STICKY;
         }
@@ -111,8 +138,6 @@ public class ChatService extends Service {
         return START_STICKY;
     }
 
-    private Thread worker = null;
-
     @Override
     public void onDestroy() {
         running = false;
@@ -127,15 +152,11 @@ public class ChatService extends Service {
 
     private void loop() {
         long backoff = 2000L;
-        int hostIdx = 0;
         while (running) {
-            String host = HOSTS[hostIdx % HOSTS.length];
             boolean up;
             try {
-                up = session(host);
-            } catch (IOException e) {
-                up = false;
-            } catch (RuntimeException e) {
+                up = session();
+            } catch (IOException | RuntimeException e) {
                 up = false;
             }
             if (!running) {
@@ -143,8 +164,6 @@ public class ChatService extends Service {
             }
             if (up) {
                 backoff = 2000L;
-            } else {
-                hostIdx++;
             }
             try {
                 Thread.sleep(backoff);
@@ -155,11 +174,23 @@ public class ChatService extends Service {
         }
     }
 
-    // One connection. Returns true when it was up (CONNACK accepted) and then ended.
-    private boolean session(String host) throws IOException {
+    // One connection. Returns true when the handshake worked (so the next retry starts fast).
+    private boolean session() throws IOException {
+        String host = server.substring("https://".length());
+        int port = 443;
+        int colon = host.indexOf(':');
+        if (colon >= 0) {
+            port = Integer.parseInt(host.substring(colon + 1));
+            host = host.substring(0, colon);
+        }
         final Socket plain = new Socket();
-        plain.connect(new InetSocketAddress(host, TLS_PORT), CONNECT_TIMEOUT_MS);
-        final SSLSocket s = tlsSocket(plain, host);
+        try {
+            plain.connect(new InetSocketAddress(host, port), CONNECT_TIMEOUT_MS);
+        } catch (IOException | RuntimeException e) {
+            closeQuietly(plain);
+            throw e;
+        }
+        final SSLSocket s = tlsSocket(plain, host, port);
         sock = s;
         boolean up = false;
         try {
@@ -167,19 +198,30 @@ public class ChatService extends Service {
             s.startHandshake();
             final InputStream in = s.getInputStream();
             final OutputStream out = s.getOutputStream();
-            // CONNECT: MQTT 3.1.1, clean session, keep alive 60 s
-            write(out, packet(0x10, concat(utf("MQTT"), new byte[]{4, 2, 0, 60}), utf(clientId())));
-            Pkt ack = readPacket(in);
-            if ((ack.first >> 4) != 2 || ack.body.length < 2 || ack.body[1] != 0) {
+
+            // WebSocket handshake
+            String key = newKey();
+            String req = "GET /ws HTTP/1.1\r\n"
+                    + "Host: " + host + (port == 443 ? "" : ":" + port) + "\r\n"
+                    + "Upgrade: websocket\r\n"
+                    + "Connection: Upgrade\r\n"
+                    + "Sec-WebSocket-Key: " + key + "\r\n"
+                    + "Sec-WebSocket-Version: 13\r\n\r\n";
+            out.write(req.getBytes(StandardCharsets.US_ASCII));
+            out.flush();
+            String head = readHead(in);
+            if (!head.startsWith("HTTP/1.1 101") || !head.toLowerCase(Locale.US).contains("sec-websocket-accept:")
+                    || !head.contains(acceptOf(key))) {
                 return false;
             }
             up = true;
             s.setSoTimeout(0);
             lastRx = System.currentTimeMillis();
-            // SUBSCRIBE to chat and photo messages, QoS 0
-            write(out, packet(0x82, new byte[]{0, 1},
-                    utf(prefix + "/chat/#"), new byte[]{0},
-                    utf(prefix + "/photo/#"), new byte[]{0}));
+
+            // say who we are; the server only uses the id to tell our own messages apart
+            sendText(out, "{\"t\":\"hello\",\"id\":" + JSONObject.quote(cid)
+                    + ",\"name\":" + JSONObject.quote(myName) + "}");
+
             Thread pinger = new Thread(new Runnable() {
                 @Override
                 public void run() {
@@ -190,7 +232,7 @@ public class ChatService extends Service {
                                 closeQuietly(s);
                                 return;
                             }
-                            write(out, new byte[]{(byte) 0xC0, 0});
+                            sendText(out, "{\"t\":\"ping\"}");
                         }
                     } catch (IOException e) {
                         closeQuietly(s);
@@ -201,17 +243,53 @@ public class ChatService extends Service {
             });
             pinger.setDaemon(true);
             pinger.start();
+
+            ByteArrayOutputStream partial = new ByteArrayOutputStream();
+            int partialOp = -1;
             while (running) {
-                Pkt p = readPacket(in);
+                Frame f = readFrame(in);
                 lastRx = System.currentTimeMillis();
-                if ((p.first >> 4) == 3) {
-                    handlePublish(p, out);
+                if (f.op == 0x8) {
+                    break;                       // server closed the connection
                 }
-                // SUBACK, PINGRESP and anything else need no answer
+                if (f.op == 0x9) {
+                    sendFrame(out, 0xA, f.data); // ping from the server: answer with pong
+                    continue;
+                }
+                if (f.op == 0xA) {
+                    continue;                    // pong
+                }
+                if (f.op == 0x0) {               // continuation of a split message
+                    if (partialOp < 0) {
+                        continue;
+                    }
+                    partial.write(f.data, 0, f.data.length);
+                    if (f.fin) {
+                        byte[] all = partial.toByteArray();
+                        int op0 = partialOp;
+                        partial.reset();
+                        partialOp = -1;
+                        if (op0 == 0x1) {
+                            onFrame(new String(all, StandardCharsets.UTF_8));
+                        }
+                    }
+                    continue;
+                }
+                if (f.op == 0x1 || f.op == 0x2) {
+                    if (f.fin) {
+                        if (f.op == 0x1) {
+                            onFrame(new String(f.data, StandardCharsets.UTF_8));
+                        }
+                    } else {
+                        partialOp = f.op;
+                        partial.reset();
+                        partial.write(f.data, 0, f.data.length);
+                    }
+                }
             }
             return up;
         } catch (IOException e) {
-            // the connection ended; up says whether it had been accepted first
+            // the connection ended; up says whether the handshake had worked
             return up;
         } finally {
             closeQuietly(s);
@@ -220,11 +298,11 @@ public class ChatService extends Service {
     }
 
     // TLS on top of the plain socket. The host name is sent (SNI) and the certificate must match it.
-    private static SSLSocket tlsSocket(Socket plain, String host) throws IOException {
+    private static SSLSocket tlsSocket(Socket plain, String host, int port) throws IOException {
         try {
             // getDefault() is typed as the generic factory, so the SSL factory is cast first
             SSLSocketFactory f = (SSLSocketFactory) SSLSocketFactory.getDefault();
-            SSLSocket s = (SSLSocket) f.createSocket(plain, host, TLS_PORT, true);
+            SSLSocket s = (SSLSocket) f.createSocket(plain, host, port, true);
             SSLParameters sp = s.getSSLParameters();
             sp.setEndpointIdentificationAlgorithm("HTTPS");
             s.setSSLParameters(sp);
@@ -235,92 +313,44 @@ public class ChatService extends Service {
         }
     }
 
-    private void handlePublish(Pkt p, OutputStream out) throws IOException {
-        byte[] b = p.body;
-        if (b.length < 2) {
-            throw new IOException("short publish");
-        }
-        int tl = ((b[0] & 0xFF) << 8) | (b[1] & 0xFF);
-        if (b.length < 2 + tl) {
-            throw new IOException("bad topic length");
-        }
-        String topic = new String(b, 2, tl, StandardCharsets.UTF_8);
-        int off = 2 + tl;
-        int qos = (p.first >> 1) & 3;
-        if (qos > 0) {
-            if (b.length < off + 2) {
-                throw new IOException("bad publish");
-            }
-            int pid = ((b[off] & 0xFF) << 8) | (b[off + 1] & 0xFF);
-            off += 2;
-            if (qos == 1) {
-                write(out, packet(0x40, new byte[]{(byte) (pid >> 8), (byte) pid}));
-            }
-        }
-        String text = new String(b, off, b.length - off, StandardCharsets.UTF_8);
+    // A chat frame from the server: {"t":"chat","m":{id,name,ts,text|img,own}}. Everything else is ignored.
+    private void onFrame(String text) {
+        JSONObject j;
         try {
-            onMessage(topic, text);
-        } catch (RuntimeException e) {
-            // a bad message must never stop the connection
-        }
-    }
-
-    private void onMessage(String topic, String text) {
-        if (text == null || text.isEmpty() || !notifyOn()) {
+            j = new JSONObject(text);
+        } catch (JSONException e) {
             return;
         }
-        boolean photo = topic.startsWith(prefix + "/photo/");
-        boolean chat = topic.startsWith(prefix + "/chat/");
-        if (!photo && !chat) {
+        if (!"chat".equals(j.optString("t", ""))) {
+            return;
+        }
+        JSONObject m = j.optJSONObject("m");
+        if (m == null || m.optBoolean("own", false)) {
+            return;
+        }
+        String id = m.optString("id", "");
+        if (id.isEmpty() || !notifyOn()) {
             return;
         }
         // the app is open: the page shows the message itself
         if (MainActivity.visible) {
             return;
         }
-        // topic ends with "<ts>-<client id>"
-        String rest = topic.substring(topic.lastIndexOf('/') + 1);
-        int dash = rest.indexOf('-');
-        if (dash <= 0 || dash >= rest.length() - 1) {
-            return;
-        }
-        long ts;
-        try {
-            ts = Long.parseLong(rest.substring(0, dash));
-        } catch (NumberFormatException e) {
-            return;
-        }
-        String from = rest.substring(dash + 1);
-        long now = System.currentTimeMillis();
-        // retained history and messages from before this start are not notified
-        if (from.equals(cid) || ts < startedAt - 5000L || now - ts > MAX_AGE_MS || ts > now + 60000L) {
-            return;
-        }
         synchronized (seen) {
-            if (!seen.add(topic)) {
+            if (!seen.add(id)) {
                 return;
             }
             if (seen.size() > 500) {
                 seen.clear();
             }
         }
-        String who = "Someone";
-        String body = "";
-        try {
-            JSONObject j = new JSONObject(text);
-            if (cid.equals(j.optString("c", ""))) {
-                return;
-            }
-            String n = j.optString("name", "").trim();
-            if (!n.isEmpty()) {
-                who = n;
-            }
-            body = j.optString("text", "");
-        } catch (JSONException e) {
-            return;
+        String who = m.optString("name", "").trim();
+        if (who.isEmpty()) {
+            who = "Someone";
         }
+        String body = m.optString("text", "");
         String line;
-        if (photo || body.isEmpty()) {
+        if (m.has("img") || body.isEmpty()) {
             line = who + " sent a photo";
         } else {
             line = who + ": " + body;
@@ -389,22 +419,6 @@ public class ChatService extends Service {
         nm.createNotificationChannel(msg);
     }
 
-    private String clientId() {
-        SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
-        String id = p.getString("svc_client", "");
-        if (id.isEmpty()) {
-            byte[] r = new byte[6];
-            new SecureRandom().nextBytes(r);
-            StringBuilder sb = new StringBuilder("svc");
-            for (byte x : r) {
-                sb.append(String.format("%02x", x & 0xFF));
-            }
-            id = sb.toString();
-            p.edit().putString("svc_client", id).apply();
-        }
-        return id;
-    }
-
     private static void closeQuietly(Socket s) {
         if (s == null) {
             return;
@@ -416,93 +430,128 @@ public class ChatService extends Service {
         }
     }
 
-    private synchronized void write(OutputStream out, byte[] bytes) throws IOException {
-        out.write(bytes);
-        out.flush();
+    // ---- WebSocket framing (RFC 6455) ----
+
+    private static final class Frame {
+        int op;
+        boolean fin;
+        byte[] data;
     }
 
-    // ---- MQTT 3.1.1 framing ----
-
-    private static final class Pkt {
-        int first;
-        byte[] body;
+    private String newKey() {
+        byte[] r = new byte[16];
+        rnd.nextBytes(r);
+        return Base64.encodeToString(r, Base64.NO_WRAP);
     }
 
-    private static Pkt readPacket(InputStream in) throws IOException {
-        int first = in.read();
-        if (first < 0) {
+    private static String acceptOf(String key) throws IOException {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-1");
+            byte[] d = md.digest((key + WS_GUID).getBytes(StandardCharsets.US_ASCII));
+            return Base64.encodeToString(d, Base64.NO_WRAP);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IOException("sha1 missing");
+        }
+    }
+
+    // Reads the HTTP response head up to the blank line.
+    private static String readHead(InputStream in) throws IOException {
+        ByteArrayOutputStream o = new ByteArrayOutputStream();
+        int win = 0;
+        while (o.size() < 16384) {
+            int b = readByte(in);
+            o.write(b);
+            win = (win << 8) | b;
+            if (win == 0x0D0A0D0A) {
+                return new String(o.toByteArray(), StandardCharsets.US_ASCII);
+            }
+        }
+        throw new IOException("head too large");
+    }
+
+    private static int readByte(InputStream in) throws IOException {
+        int b = in.read();
+        if (b < 0) {
             throw new IOException("closed");
         }
-        int len = 0;
-        int mult = 1;
-        int count = 0;
-        int b;
-        do {
-            b = in.read();
-            if (b < 0) {
-                throw new IOException("closed");
-            }
-            len += (b & 0x7F) * mult;
-            mult *= 128;
-            count++;
-            if (count > 4) {
-                throw new IOException("bad remaining length");
-            }
-        } while ((b & 0x80) != 0);
-        if (len > MAX_PACKET) {
-            throw new IOException("packet too large");
-        }
-        byte[] body = new byte[len];
+        return b;
+    }
+
+    private static void readFully(InputStream in, byte[] buf) throws IOException {
         int got = 0;
-        while (got < len) {
-            int n = in.read(body, got, len - got);
+        while (got < buf.length) {
+            int n = in.read(buf, got, buf.length - got);
             if (n < 0) {
                 throw new IOException("closed");
             }
             got += n;
         }
-        Pkt p = new Pkt();
-        p.first = first;
-        p.body = body;
-        return p;
     }
 
-    static byte[] packet(int first, byte[]... parts) {
-        int len = 0;
-        for (byte[] part : parts) {
-            len += part.length;
-        }
-        ByteArrayOutputStream o = new ByteArrayOutputStream();
-        o.write(first);
-        int x = len;
-        do {
-            int d = x % 128;
-            x = x / 128;
-            if (x > 0) {
-                d |= 0x80;
+    private static Frame readFrame(InputStream in) throws IOException {
+        int b0 = readByte(in);
+        int b1 = readByte(in);
+        Frame f = new Frame();
+        f.fin = (b0 & 0x80) != 0;
+        f.op = b0 & 0x0F;
+        boolean masked = (b1 & 0x80) != 0;
+        long len = b1 & 0x7F;
+        if (len == 126) {
+            len = ((long) readByte(in) << 8) | readByte(in);
+        } else if (len == 127) {
+            len = 0;
+            for (int i = 0; i < 8; i++) {
+                len = (len << 8) | readByte(in);
             }
-            o.write(d);
-        } while (x > 0);
-        for (byte[] part : parts) {
-            o.write(part, 0, part.length);
         }
-        return o.toByteArray();
+        if (len < 0 || len > MAX_FRAME) {
+            throw new IOException("frame too large");
+        }
+        byte[] key = null;
+        if (masked) {
+            key = new byte[4];
+            readFully(in, key);
+        }
+        byte[] data = new byte[(int) len];
+        readFully(in, data);
+        if (key != null) {
+            for (int i = 0; i < data.length; i++) {
+                data[i] ^= key[i & 3];
+            }
+        }
+        f.data = data;
+        return f;
     }
 
-    // MQTT UTF-8 string: two-byte length, then the bytes
-    static byte[] utf(String s) {
-        byte[] b = s.getBytes(StandardCharsets.UTF_8);
-        byte[] out = new byte[b.length + 2];
-        out[0] = (byte) (b.length >> 8);
-        out[1] = (byte) b.length;
-        System.arraycopy(b, 0, out, 2, b.length);
-        return out;
+    private void sendText(OutputStream out, String text) throws IOException {
+        sendFrame(out, 0x1, text.getBytes(StandardCharsets.UTF_8));
     }
 
-    static byte[] concat(byte[] a, byte[] b) {
-        byte[] out = new byte[a.length + b.length];
-        System.arraycopy(a, 0, out, 0, a.length);
-        System.arraycopy(b, 0, out, a.length, b.length);
-        return out;
+    // Client frames must be masked. One writer at a time: the ping thread and the reader both send.
+    private synchronized void sendFrame(OutputStream out, int op, byte[] payload) throws IOException {
+        ByteArrayOutputStream o = new ByteArrayOutputStream();
+        o.write(0x80 | op);
+        int len = payload.length;
+        if (len < 126) {
+            o.write(0x80 | len);
+        } else if (len <= 0xFFFF) {
+            o.write(0x80 | 126);
+            o.write(len >> 8);
+            o.write(len & 0xFF);
+        } else {
+            o.write(0x80 | 127);
+            long l = len;
+            for (int i = 7; i >= 0; i--) {
+                o.write((int) ((l >>> (8 * i)) & 0xFF));
+            }
+        }
+        byte[] key = new byte[4];
+        rnd.nextBytes(key);
+        o.write(key, 0, 4);
+        for (int i = 0; i < len; i++) {
+            o.write(payload[i] ^ key[i & 3]);
+        }
+        out.write(o.toByteArray());
+        out.flush();
     }
 }

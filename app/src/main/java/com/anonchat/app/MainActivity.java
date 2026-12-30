@@ -12,7 +12,6 @@ import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.util.Base64;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
@@ -22,43 +21,26 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
-import org.json.JSONException;
-import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.List;
-import java.net.HttpURLConnection;
-import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
 
-    // The only address the native bridge will talk to (fallback path only).
-    private static final String RELAY_PREFIX = "https://ntfy.sh/";
-    // signalling parts are about 2100 characters of JSON; the relay accepts up to 4096 bytes
-    private static final int MAX_BODY_CHARS = 3500;
-    // a shrunk photo is about 250 KB; the page refuses to send anything above 600 KB
-    private static final int MAX_PHOTO_BYTES = 600 * 1024;
     private static final int PERMISSION_REQUEST = 41;
     private static final int FILE_REQUEST = 42;
     private static final int NOTIFY_REQUEST = 43;
     private static final String PERM_BT_CONNECT = "android.permission.BLUETOOTH_CONNECT";
     private static final String PERM_POST_NOTIFICATIONS = "android.permission.POST_NOTIFICATIONS";
-    private static final int CONNECT_TIMEOUT_MS = 15000;
-    private static final int READ_TIMEOUT_MS = 20000;
-    private static final int MAX_REPLY_BYTES = 1024 * 1024;
 
     // true while the chat screen is on the phone (the notification service stays quiet then)
     public static volatile boolean visible = false;
 
     private WebView web;
-    private ExecutorService net;
 
     // Permission requests from the page. Only one phone prompt runs at a time; later requests
     // wait in the queue and are answered after the prompt, never denied.
@@ -80,8 +62,6 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        net = Executors.newFixedThreadPool(2);
-
         web = new WebView(this);
         setContentView(web);
 
@@ -93,8 +73,8 @@ public class MainActivity extends Activity {
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         s.setMediaPlaybackRequiresUserGesture(false);
 
-        // window.NativeRelay in the page: sends the chat requests from the app's own network code.
-        web.addJavascriptInterface(new NativeRelay(), "NativeRelay");
+        // window.NativeConfig in the page: the server address from assets/config.json.
+        web.addJavascriptInterface(new NativeConfig(), "NativeConfig");
         // window.NativeAudio: speaker, earbuds and audio mode for calls.
         web.addJavascriptInterface(new NativeAudio(), "NativeAudio");
         // window.NativeNotify: the notification switch and the chat service settings.
@@ -142,7 +122,7 @@ public class MainActivity extends Activity {
         });
 
         String html = readAsset("index.html");
-        // Base URL is only the page origin; the chat calls go to the relay over https.
+        // Base URL is only the page origin; the page talks to the chat server itself over wss.
         web.loadDataWithBaseURL("https://appassets.androidplatform.net/", html, "text/html", "UTF-8", null);
 
         // If the name was already entered before, the chat service keeps listening in the background.
@@ -296,134 +276,12 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Methods the page calls. Each one returns at once; the result comes back through __nativeRelayDone. */
-    public class NativeRelay {
+    /** The server address from assets/config.json. The page falls back to its own constant when this is missing. */
+    public class NativeConfig {
         @JavascriptInterface
-        public void publish(String url, String body, String callbackId) {
-            if (body != null && body.length() > MAX_BODY_CHARS) {
-                deliver(callbackId, 0, "", "message too long");
-                return;
-            }
-            byte[] data = body == null ? null : body.getBytes(StandardCharsets.UTF_8);
-            startRequest("POST", url, data, "text/plain; charset=utf-8", null, callbackId);
+        public String server() {
+            return ChatService.serverFromAssets(MainActivity.this);
         }
-
-        @JavascriptInterface
-        public void poll(String url, String callbackId) {
-            startRequest("GET", url, null, null, null, callbackId);
-        }
-
-        // A shrunk photo (base64 JPEG) uploaded as an attachment to the relay topic.
-        @JavascriptInterface
-        public void publishPhoto(String url, String base64, String callbackId) {
-            byte[] data;
-            try {
-                data = Base64.decode(base64, Base64.DEFAULT);
-            } catch (IllegalArgumentException e) {
-                deliver(callbackId, 0, "", "bad picture data");
-                return;
-            }
-            if (data.length > MAX_PHOTO_BYTES) {
-                deliver(callbackId, 0, "", "picture too large");
-                return;
-            }
-            startRequest("PUT", url, data, "image/jpeg", "photo.jpg", callbackId);
-        }
-    }
-
-    private void startRequest(final String method, final String url, final byte[] body,
-                              final String contentType, final String filename, final String callbackId) {
-        ExecutorService pool = net;
-        if (pool == null || pool.isShutdown()) {
-            deliver(callbackId, 0, "", "app is closing");
-            return;
-        }
-        pool.execute(new Runnable() {
-            @Override
-            public void run() {
-                request(method, url, body, contentType, filename, callbackId);
-            }
-        });
-    }
-
-    // Runs on a background thread.
-    private void request(String method, String url, byte[] body, String contentType, String filename, String callbackId) {
-        int status = 0;
-        String text = "";
-        String error = "";
-        HttpURLConnection conn = null;
-        try {
-            if (url == null || !url.startsWith(RELAY_PREFIX)) {
-                throw new IOException("address not allowed");
-            }
-            conn = (HttpURLConnection) new URL(url).openConnection();
-            conn.setRequestMethod(method);
-            conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
-            conn.setReadTimeout(READ_TIMEOUT_MS);
-            conn.setUseCaches(false);
-            if (body != null) {
-                conn.setDoOutput(true);
-                conn.setFixedLengthStreamingMode(body.length);
-                conn.setRequestProperty("Content-Type", contentType);
-                if (filename != null) {
-                    conn.setRequestProperty("Filename", filename);
-                }
-                try (OutputStream os = conn.getOutputStream()) {
-                    os.write(body);
-                }
-            }
-            status = conn.getResponseCode();
-            InputStream in = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
-            text = readAll(in);
-        } catch (Exception e) {
-            error = e.getClass().getSimpleName() + ": " + e.getMessage();
-        } finally {
-            if (conn != null) {
-                conn.disconnect();
-            }
-        }
-        deliver(callbackId, status, text, error);
-    }
-
-    private static String readAll(InputStream in) throws IOException {
-        if (in == null) {
-            return "";
-        }
-        try (InputStream src = in) {
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buf = new byte[8192];
-            int n;
-            while ((n = src.read(buf)) != -1) {
-                out.write(buf, 0, n);
-                if (out.size() >= MAX_REPLY_BYTES) {
-                    break;
-                }
-            }
-            return new String(out.toByteArray(), StandardCharsets.UTF_8);
-        }
-    }
-
-    private void deliver(String callbackId, int status, String text, String error) {
-        String json;
-        try {
-            JSONObject out = new JSONObject();
-            out.put("id", callbackId);
-            out.put("status", status);
-            out.put("body", text);
-            out.put("error", error);
-            json = out.toString();
-        } catch (JSONException e) {
-            return;
-        }
-        final String js = "window.__nativeRelayDone && window.__nativeRelayDone(" + JSONObject.quote(json) + ");";
-        runOnUiThread(new Runnable() {
-            @Override
-            public void run() {
-                if (web != null && !isFinishing()) {
-                    web.evaluateJavascript(js, null);
-                }
-            }
-        });
     }
 
     /** Notification switch and chat service settings. The page degrades when this object is missing. */
@@ -445,12 +303,12 @@ public class MainActivity extends Activity {
             return getSharedPreferences(ChatService.PREFS, MODE_PRIVATE).getBoolean("notify", true);
         }
 
-        // Client id, display name and topic prefix from the chat page. Checked before they are saved.
+        // Server address, client id and display name from the chat page. Checked before they are saved.
         @JavascriptInterface
-        public void configure(String cid, String name, String prefix) {
+        public void configure(String server, String cid, String name) {
+            String sv = server == null ? "" : server.trim();
             String c = cid == null ? "" : cid.trim();
-            String p = prefix == null ? "" : prefix.trim();
-            if (!c.matches("[a-f0-9]{8,64}") || !p.matches("pnroom[a-z]*-[a-f0-9]{8,40}")) {
+            if (!sv.matches("https://[A-Za-z0-9.-]+(:\\d+)?") || !c.matches("[a-f0-9]{8,64}")) {
                 return;
             }
             String n = name == null ? "" : name.trim();
@@ -458,8 +316,8 @@ public class MainActivity extends Activity {
                 n = n.substring(0, 40);
             }
             getSharedPreferences(ChatService.PREFS, MODE_PRIVATE).edit()
+                    .putString("server", sv)
                     .putString("cid", c)
-                    .putString("prefix", p)
                     .putString("name", n)
                     .apply();
             runOnUiThread(new Runnable() {
@@ -754,10 +612,6 @@ public class MainActivity extends Activity {
         AudioManager am = audio();
         if (am != null) {
             unregisterDeviceCallback(am);
-        }
-        if (net != null) {
-            net.shutdownNow();
-            net = null;
         }
         if (web != null) {
             WebView w = web;
