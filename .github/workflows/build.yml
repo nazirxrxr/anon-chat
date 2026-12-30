@@ -88,4 +88,4 @@ jobs:
           else
             gh release create "$TAG" AnonChat.apk --target "$GITHUB_SHA" --title "$TITLE" --notes "$NOTES" $PRE $LATEST
           fi
-          gh release view "$TAG" --json tagName,isPrerelease,isLatest,url
+          gh release view "$TAG" --json tagName,isPrerelease,isDraft,url
